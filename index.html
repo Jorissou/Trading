@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>Trading</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-trading-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon-trading.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<script src="config.js"></script>
+<script>try{var t=localStorage.getItem('trading-theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script>
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f3f5fa,#070a12);--card:light-dark(#ffffff,#0f1423);--ink:light-dark(#0c1222,#e9edf7);--mute:light-dark(#5b6478,#8d96ad);--line:light-dark(#e2e6ef,#1d2437);
+--acc:light-dark(#2952ff,#7390ff);--accbg:light-dark(#eaefff,#151d3b);
+--red:light-dark(#e0263e,#ff5468);--redbg:light-dark(#fdeaed,#2b0f16);--redln:light-dark(#f6bcc4,#5a1a26);
+--grn:light-dark(#0b9467,#38d69f);--grnbg:light-dark(#e4f6ee,#0d2a20);
+--amb:light-dark(#b86e00,#ffb547);--ambbg:light-dark(#fff3de,#2a1f0c);
+--hero:#0b1020;--heroink:#eef1fb;--heromute:#9aa4c0;--heroline:#222b45}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{background:var(--hero)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased;min-height:100vh}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+[hidden]{display:none!important}
+.num,h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em}
+.wrap{max-width:1120px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+
+/* bandeau du haut */
+.hero{background:var(--hero);color:var(--heroink);padding-top:calc(14px + env(safe-area-inset-top))}
+.hrow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.brand{display:flex;align-items:center;gap:10px}
+.logo{width:36px;height:36px;border-radius:10px;flex:none}
+h1{margin:0;font-size:24px;font-weight:600;line-height:1.1}
+.date{font-size:13px;color:var(--heromute)}.date::first-letter,.dayh::first-letter{text-transform:uppercase}
+.gear{width:44px;height:44px;border:1px solid var(--heroline);border-radius:12px;background:none;display:grid;place-items:center;color:var(--heroink)}
+.gear svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.alert{display:flex;gap:12px;align-items:center;margin-top:14px;border-radius:14px;padding:12px 14px;background:#2a0d15;border:1px solid #6b1c2b}
+.alert.calm{background:#101a33;border-color:var(--heroline)}
+.alert .dot{flex:none;width:12px;height:12px;border-radius:50%;background:#ff4d63;box-shadow:0 0 0 0 rgba(255,77,99,.6);animation:pulse 1.8s infinite}
+.alert.calm .dot{background:#38d69f;animation:none}
+.alert b{display:block;font-size:15px}.alert span{font-size:13px;color:#ffb3bd}
+.alert.calm span{color:var(--heromute)}
+.alert .cd{margin-left:auto;font:600 22px "Space Grotesk",sans-serif;white-space:nowrap;color:#ff7a8b}
+.alert.calm .cd{color:var(--heroink);font-size:15px}
+.alert.now{background:#e0263e;border-color:#ff5468}.alert.now span,.alert.now .cd{color:#fff}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,77,99,.6)}70%{box-shadow:0 0 0 10px rgba(255,77,99,0)}100%{box-shadow:0 0 0 0 rgba(255,77,99,0)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.tabs{display:flex;gap:6px;margin-top:14px}
+.tabs button{flex:1;max-width:180px;border:0;background:none;color:var(--heromute);font-weight:600;font-size:14px;padding:12px 8px;border-radius:12px 12px 0 0;display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px}
+.tabs svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.tabs button[aria-current=page]{background:var(--bg);color:var(--ink)}
+.tabs button[aria-current=page] svg{stroke:var(--acc)}
+
+main{padding-top:18px;padding-bottom:calc(48px + env(safe-area-inset-bottom))}
+.cols{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:820px){.cols{grid-template-columns:minmax(0,1fr)}.first{order:-1}}
+@media(max-width:520px){.alert{flex-wrap:wrap}.alert .cd{margin-left:24px;font-size:19px}}
+h2{font-size:18px;font-weight:600;margin:22px 2px 10px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+h2:first-child{margin-top:0}
+h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.card.tight{padding:4px 16px}
+
+/* bande de la journée */
+.fig{position:relative;height:178px}
+.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font:12.5px Inter,sans-serif;paint-order:stroke;stroke:var(--card);stroke-width:4px}
+
+/* annonces */
+.ev{display:grid;grid-template-columns:64px minmax(0,1fr);gap:4px 12px;padding:12px 0;border-top:1px solid var(--line)}
+.ev:first-child{border-top:0}
+.ev .t{font:600 18px "Space Grotesk",sans-serif;white-space:nowrap;padding-top:1px}
+.ev .n{font-weight:600;line-height:1.35}
+.ev .d{color:var(--mute);font-size:14px;margin-top:2px}
+.ev .d b{color:var(--ink)}
+.ev.big{margin:6px -10px;padding:12px 10px;border:1px solid var(--redln);border-left:4px solid var(--red);border-radius:12px;background:var(--redbg)}
+.ev.big+.ev{border-top:0}
+.ev.big .t,.ev.big .n{color:var(--red)}
+.ev.past{opacity:.55}
+.lbl{display:inline-block;font:700 11px Inter,sans-serif;letter-spacing:.02em;border-radius:6px;padding:2px 7px;vertical-align:2px;margin-left:6px;white-space:nowrap}
+.lbl.r{background:var(--red);color:#fff}
+.lbl.a{background:var(--ambbg);color:var(--amb)}
+.dayh{font:600 14px Inter,sans-serif;color:var(--mute);padding:12px 0 2px}
+.dayh.hot{color:var(--red)}
+.empty{color:var(--mute);margin:12px 0}
+
+/* news */
+.news{list-style:none;margin:0;padding:0}
+.news li{padding:12px 0;border-top:1px solid var(--line)}
+.news li:first-child{border-top:0}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:99px;background:var(--accbg);color:var(--acc);margin-right:6px}
+.news p{margin:3px 0 0;color:var(--mute);font-size:14px}
+
+/* risque */
+.risk .big{font:600 clamp(40px,7vw,52px)/1 "Space Grotesk",sans-serif;margin:6px 0 2px;font-variant-numeric:tabular-nums}
+.meter{height:10px;border-radius:6px;background:var(--line);overflow:hidden;margin:14px 0 4px}
+.meter i{display:block;height:100%;background:var(--red);border-radius:6px}
+.kv{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px 12px;font-size:15px;margin-top:14px;align-items:center}
+.kv b{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.kv input{width:7.5em;text-align:right;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:16px}
+.up{color:var(--grn)}.down{color:var(--red)}.mute{color:var(--mute)}
+.stop{margin:10px 0 0;padding:10px 12px;border-radius:12px;background:var(--redbg);color:var(--red);font-weight:600}
+
+/* check-list */
+.check label{display:flex;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--line);cursor:pointer;font-size:15px}
+.check label:first-child{border-top:0}
+.check input{width:22px;height:22px;accent-color:var(--grn);flex:none}
+.check label.ok span{color:var(--mute);text-decoration:line-through}
+.prog{font-size:13px;color:var(--mute);margin:8px 0 6px}
+
+/* boutons, champs */
+.btn{border:0;border-radius:12px;background:var(--acc);color:#fff;font-weight:600;padding:0 18px;min-height:46px}
+.btn.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.btn.soft{background:var(--accbg);color:var(--acc)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+.f{display:grid;gap:6px;margin-top:12px;font-size:13px;color:var(--mute);font-weight:600}
+.f input,.f select,.f textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font-size:16px;min-height:46px;font-weight:400;color:var(--ink)}
+.f textarea{min-height:110px;resize:vertical;line-height:1.45}
+.grid5{display:grid;grid-template-columns:repeat(auto-fit,minmax(7.5em,1fr));gap:0 10px}
+.msg{font-size:14px;color:var(--red);margin:10px 0 0}.msg.ok{color:var(--grn)}
+.note{font-size:13px;color:var(--mute);margin:10px 0 0}
+.note a{color:var(--acc)}
+
+/* coach */
+.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border:1.5px dashed var(--line);border-radius:14px;padding:18px;text-align:center;color:var(--mute);cursor:pointer;margin-top:12px}
+.drop svg{width:28px;height:28px;fill:none;stroke:var(--acc);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.drop b{color:var(--ink)}
+.thumbs{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.thumbs div{position:relative}
+.thumbs img{height:78px;border-radius:10px;border:1px solid var(--line);display:block}
+.thumbs button{position:absolute;top:-8px;right:-8px;width:26px;height:26px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);font-size:14px;line-height:1}
+.bubble{border-radius:14px;padding:14px 16px;margin-top:12px;white-space:pre-wrap;line-height:1.6;overflow-wrap:anywhere}
+.bubble.me{background:var(--accbg)}
+.bubble.ai{background:var(--card);border:1px solid var(--line)}
+.bubble.ai b{color:var(--acc)}
+.ask{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;margin-top:12px}
+.ask input{padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:16px;min-height:46px}
+.wait{display:flex;gap:10px;align-items:center;color:var(--mute);margin-top:12px}
+.spin{width:18px;height:18px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--acc);animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+/* journal */
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+@media(max-width:560px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.stats div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.stats span{font-size:13px;color:var(--mute)}
+.stats b{display:block;font:600 24px "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}
+.side2{display:flex;gap:6px}
+.side2 button{flex:1;border:1px solid var(--line);background:var(--bg);border-radius:12px;min-height:46px;font-weight:600;color:var(--mute)}
+.side2 button[aria-pressed=true].l{background:var(--grnbg);color:var(--grn);border-color:transparent}
+.side2 button[aria-pressed=true].s{background:var(--redbg);color:var(--red);border-color:transparent}
+.preview{margin-top:10px;font-size:14px;color:var(--mute)}
+.trades{list-style:none;margin:0;padding:0}
+.trades li{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:2px 12px;padding:12px 0;border-top:1px solid var(--line)}
+.trades li:first-child{border-top:0}
+.trades .a{font-weight:600}
+.trades .b{font-size:13px;color:var(--mute)}
+.trades .p{font:600 18px "Space Grotesk",sans-serif;text-align:right;font-variant-numeric:tabular-nums}
+.trades .x{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.del{border:0;background:none;color:var(--mute);font-size:13px;font-weight:600;padding:6px 0;min-height:32px}
+.del.armed{color:var(--red)}
+
+/* connexion, réglages */
+.sheet{position:fixed;inset:0;z-index:8;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center}
+.sheet.on{display:flex}
+.sheet .in{background:var(--bg);width:100%;max-width:560px;max-height:90vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px 16px calc(24px + env(safe-area-inset-bottom))}
+@media(min-width:700px){.sheet{align-items:center}.sheet .in{border-radius:20px}}
+.sheet h3{margin:0 0 6px;font-size:20px;display:flex;justify-content:space-between;align-items:center}
+.sheet h4{margin:18px 0 8px;font-size:13px;color:var(--mute);font-weight:600}
+.link{border:0;background:none;color:var(--mute);font-weight:600;font-size:14px;padding:8px 6px;min-height:40px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:0 14px;min-height:40px;font-size:14px;font-weight:500;color:var(--mute)}
+.chip[aria-pressed=true]{background:var(--accbg);color:var(--acc);border-color:transparent;font-weight:600}
+.trow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;font-size:15px}
+.trow select,.trow input[type=time]{padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:16px}
+.login{max-width:440px;margin:24px auto}
+</style>
+</head>
+<body>
+<header class="hero"><div class="wrap">
+  <div class="hrow">
+    <div class="brand"><img class="logo" src="icon-trading-192.png" alt=""><div><h1>Desk de trading</h1><div class="date" id="date"></div></div></div>
+    <button class="gear" id="gear" aria-label="Réglages" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  </div>
+  <div id="alert"></div>
+  <nav class="tabs" id="tabs" hidden>
+    <button data-tab="desk" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Desk</button>
+    <button data-tab="coach"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Coach</button>
+    <button data-tab="journal"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>Journal</button>
+  </nav>
+  <div style="height:14px" id="spacer"></div>
+</div></header>
+
+<main class="wrap">
+  <section class="card login" id="login" hidden>
+    <h3 style="margin:0 0 4px;font-size:22px">Connexion</h3>
+    <p class="note" style="margin-top:0">Utilise le même compte que tes autres applis. Tes trades restent à part.</p>
+    <form id="loginF">
+      <label class="f">E-mail<input id="lEmail" type="email" autocomplete="email" required></label>
+      <label class="f">Mot de passe<input id="lPass" type="password" autocomplete="current-password" required></label>
+      <div class="row"><button class="btn" id="lBtn">Se connecter</button><button type="button" class="btn ghost" id="sBtn">Créer un compte</button></div>
+      <p class="msg" id="lMsg"></p>
+    </form>
+  </section>
+  <div id="view"></div>
+</main>
+
+<div class="sheet" id="setS"><div class="in" role="dialog" aria-modal="true" aria-label="Réglages">
+  <h3><span>Réglages</span><button class="link" id="setClose">Fermer</button></h3>
+  <h4>Alertes sur ce téléphone ou ce PC</h4>
+  <div class="card">
+    <div class="trow"><span>Prévenir avant une grosse annonce</span><select id="nLead"><option value="5">5 min avant</option><option value="10">10 min avant</option><option value="15">15 min avant</option><option value="30">30 min avant</option></select></div>
+    <div class="trow"><label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="nMorn" style="width:20px;height:20px;accent-color:var(--acc)"> Résumé du matin (semaine)</label><input type="time" id="nMornAt" value="08:00"></div>
+    <div class="row" id="nBtns"><button class="btn" id="nOn">Activer les alertes</button><button class="btn soft" id="nTest" hidden>Envoyer un test</button><button class="btn ghost" id="nOff" hidden>Désactiver</button></div>
+    <p class="msg ok" id="nMsg"></p>
+  </div>
+  <h4>Apparence</h4>
+  <div class="chips" id="themeC"><button class="chip" data-theme-set="auto">Automatique</button><button class="chip" data-theme-set="light">Clair</button><button class="chip" data-theme-set="dark">Sombre</button></div>
+  <h4>Compte</h4>
+  <div class="card"><p class="note" id="who" style="margin:0"></p><div class="row"><button class="btn ghost" id="logout">Se déconnecter</button></div></div>
+</div></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CFG=window.TRADING_CONFIG||{};
+const FN=(CFG.url||'')+'/functions/v1/Trading';
+const LS_KEY='trading-v1',SESS_KEY='trading-session',BRIEF_KEY='trading-brief',NOTIF_KEY='trading-notif';
+const pad=n=>String(n).padStart(2,'0');
+const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const today=()=>ymd(new Date());
+const nowMin=()=>{const d=new Date();return d.getHours()*60+d.getMinutes()};
+const mins=t=>{const m=/^(\d\d):(\d\d)$/.exec(String(t||''));return m?+m[1]*60+ +m[2]:null};
+const money=n=>(n<0?'−':'')+Math.abs(n).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' $';
+const dec=s=>parseFloat(String(s).replace(',','.').replace(/\s/g,''));
+const dayName=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})};
+const until=m=>{if(m<=0)return 'maintenant';const h=Math.floor(m/60),r=m%60;return h?h+' h '+pad(r):r+' min'};
+const DEF_STRAT="MES (micro E-mini S&P 500), scalping en 1 min. Je regarde aussi le 5 min, le 30 min et le 4h.\nIndicateurs : MM20, VWAP, bandes de Bollinger, points pivots, clôture de la veille, POC, plus hauts et plus bas de la veille, de la nuit et de Londres.\nNiveaux pris sur les pivots, la clôture de la veille ou les bougies précédentes.\nRisque : 10 points max par trade en général, 15 au plus. Pas besoin de viser le max de points.\nPerte max par session : 100 à 150 $. Le compte ne doit pas passer sous 24 000 $.";
+const DEF_SET={maxLoss:150,floor:24000,equity:24179.75,pt:5,strategy:DEF_STRAT};
+const CHECKS=[['cal','J\'ai regardé les annonces du jour'],['plan','Mon plan est écrit : zones, entrée, stop, objectif'],['stop','Mon stop fait 10 points maximum'],['loss','Je connais ma perte max du jour'],['news','Pas d\'entrée dans les 5 min avant une grosse annonce']];
+
+let store={docs:{},pending:{}},session=null,busySync=false,syncT=null,syncErr='',brief=null;
+let tab=['desk','coach','journal'].includes(new URLSearchParams(location.search).get('vue'))?new URLSearchParams(location.search).get('vue'):'desk';
+let shots=[],turns=[],coachBusy=false,coachErr='',tSide='long';
+
+/* ---------- stockage local + synchro (table trading_docs, à part des autres applis) ---------- */
+function lsLoad(){try{const o=JSON.parse(localStorage.getItem(LS_KEY)||'null');if(o){store.docs=o.docs||{};store.pending=o.pending||{}}}catch(e){}
+  try{brief=JSON.parse(localStorage.getItem(BRIEF_KEY)||'null')}catch(e){}}
+function lsSave(){try{localStorage.setItem(LS_KEY,JSON.stringify(store))}catch(e){}}
+function loadSession(){try{session=JSON.parse(localStorage.getItem(SESS_KEY)||'null')}catch(e){session=null}}
+function saveSession(x){session=x;try{x?localStorage.setItem(SESS_KEY,JSON.stringify(x)):localStorage.removeItem(SESS_KEY)}catch(e){}}
+const nowIso=()=>new Date().toISOString();
+const coll=c=>Object.entries(store.docs).filter(([k,d])=>k.startsWith(c+'/')&&d&&!d.deleted&&d.data).map(([k,d])=>({id:k.slice(c.length+1),...d.data}));
+const getDoc=(c,id)=>{const d=store.docs[c+'/'+id];return d&&!d.deleted?d.data:null};
+const settings=()=>({...DEF_SET,...(getDoc('settings','main')||{})});
+function put(c,id,data){store.docs[c+'/'+id]={data,updated:nowIso(),deleted:false};store.pending[c+'/'+id]=1;lsSave();schedule()}
+function drop(c,id){store.docs[c+'/'+id]={data:null,updated:nowIso(),deleted:true};store.pending[c+'/'+id]=1;lsSave();schedule()}
+const cfgOk=()=>!!(CFG.url&&CFG.anonKey);
+function sessFrom(j){return {access_token:j.access_token,refresh_token:j.refresh_token,expires_at:Math.floor(Date.now()/1000)+(j.expires_in||3600),user:{id:j.user&&j.user.id,email:j.user&&j.user.email}}}
+async function authCall(path,body){
+  const r=await fetch(CFG.url+'/auth/v1/'+path,{method:'POST',headers:{apikey:CFG.anonKey,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  let j;try{j=await r.json()}catch(e){throw new Error('Réponse inattendue du serveur')}
+  if(!r.ok)throw new Error(j.msg||j.error_description||j.message||j.error||'Erreur');return j;
+}
+async function fresh(){if(!session)throw new Error('session');if(session.expires_at-60>Date.now()/1000)return;saveSession(sessFrom(await authCall('token?grant_type=refresh_token',{refresh_token:session.refresh_token})))}
+async function api(path,method,body,extra){
+  await fresh();
+  const go=()=>fetch(CFG.url+'/rest/v1/'+path,{method:method||'GET',headers:{apikey:CFG.anonKey,'Content-Type':'application/json',Authorization:'Bearer '+session.access_token,...(extra||{})},body:body?JSON.stringify(body):undefined});
+  let r=await go();
+  if(r.status===401){saveSession(sessFrom(await authCall('token?grant_type=refresh_token',{refresh_token:session.refresh_token})));r=await go()}
+  if(!r.ok)throw new Error('Serveur '+r.status+' : '+(await r.text()).slice(0,140));
+  return r;
+}
+async function fn(action,body){
+  await fresh();
+  const r=await fetch(FN+'?action='+action,{method:'POST',headers:{apikey:CFG.anonKey,Authorization:'Bearer '+session.access_token,'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||('Erreur '+r.status));
+  return j;
+}
+const ts=x=>{const t=Date.parse(x);return isNaN(t)?0:t};
+async function pull(){
+  const rows=await (await api('trading_docs?select=coll,id,data,updated_at,deleted&limit=5000')).json();
+  const remote={};
+  for(const row of rows){const k=row.coll+'/'+row.id;remote[k]=1;if(store.pending[k])continue;const c=store.docs[k];
+    if(!c||ts(row.updated_at)>ts(c.updated))store.docs[k]={data:row.deleted?null:row.data,updated:row.updated_at,deleted:!!row.deleted}}
+  for(const k of Object.keys(store.docs)){if(!store.pending[k]&&!remote[k])store.pending[k]=1}
+  lsSave();
+  const b=await (await api('trading_brief?select=data,updated_at&id=eq.current')).json();
+  if(b[0]){brief={...b[0].data,_at:b[0].updated_at};try{localStorage.setItem(BRIEF_KEY,JSON.stringify(brief))}catch(e){}}
+}
+async function push(){
+  const keys=Object.keys(store.pending);if(!keys.length)return;
+  const u=session.user.id,sent={};
+  const rows=keys.map(k=>{const d=store.docs[k],i=k.indexOf('/');sent[k]=d.updated;return {user_id:u,coll:k.slice(0,i),id:k.slice(i+1),data:d.data||{},updated_at:d.updated,deleted:!!d.deleted}});
+  await api('trading_docs?on_conflict=user_id,coll,id','POST',rows,{Prefer:'resolution=merge-duplicates,return=minimal'});
+  keys.forEach(k=>{if(store.docs[k]&&store.docs[k].updated===sent[k])delete store.pending[k]});lsSave();
+}
+const niceErr=m=>/Failed to fetch|NetworkError|Load failed/i.test(m||'')?'Pas de connexion pour le moment.':/Invalid login/i.test(m||'')?'E-mail ou mot de passe incorrect.':/Email not confirmed/i.test(m||'')?'Confirme d\'abord ton e-mail (lien reçu par mail).':(m||'Erreur');
+async function syncNow(){
+  if(!cfgOk()||!session||busySync)return;
+  if(navigator.onLine===false){syncErr='Hors connexion : tes changements partiront plus tard.';return}
+  busySync=true;
+  try{await pull();await push();syncErr=''}
+  catch(e){let m=e&&e.message||'Erreur';if(m==='session'||/refresh|token/i.test(m)){saveSession(null);m=''}syncErr=niceErr(m)}
+  busySync=false;if(!coachBusy&&!document.activeElement?.matches('input,textarea,select'))render();
+  if(session&&!syncErr&&Object.keys(store.pending).length)schedule();
+}
+function schedule(){if(!session)return;clearTimeout(syncT);syncT=setTimeout(syncNow,800)}
+
+/* ---------- calculs ---------- */
+const evs=()=>((brief&&brief.events)||[]).filter(e=>e&&e.date&&e.title).slice().sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
+const isBig=e=>(+e.stars||0)>=3;
+const tradeCalc=t=>{const sg=t.side==='short'?-1:1,pts=(t.exit-t.entry)*sg,risk=Math.abs(t.entry-t.stop),q=t.qty||1;return {pts,r:risk?pts/risk:0,usd:pts*q*settings().pt}};
+const tradesSorted=()=>coll('trades').sort((a,b)=>(b.ts||0)-(a.ts||0));
+function nextBig(){const n=nowMin(),d=today();return evs().find(e=>isBig(e)&&(e.date>d||(e.date===d&&mins(e.time)>=n-10)))}
+
+/* ---------- bandeau d'alerte ---------- */
+function renderAlert(){
+  const el=$('alert');if(!session){el.innerHTML='';return}
+  const d=today(),big=evs().filter(e=>isBig(e)&&e.date===d),n=nowMin();
+  const up=big.filter(e=>mins(e.time)>=n-10);
+  if(up.length){const e=up[0],left=mins(e.time)-n,now=left<=15;
+    el.innerHTML=`<div class="alert${now?' now':''}" role="status"><div class="dot"></div><div><b>${esc(big.length>1?big.length+' grosses annonces aujourd\'hui':'Grosse annonce aujourd\'hui')}</b><span>${esc(e.time+' · '+e.title)}${up.length>1?' · puis '+esc(up.slice(1).map(x=>x.time+' '+(x.short||x.title)).join(', ')):''}</span></div><div class="cd">${left<=0?'en cours':'dans '+until(left)}</div></div>`;return}
+  const nx=nextBig();
+  el.innerHTML=`<div class="alert calm"><div class="dot"></div><div><b>${big.length?'Les grosses annonces du jour sont passées':'Pas de grosse annonce aujourd\'hui'}</b><span>${nx?'Prochaine : '+esc(dayName(nx.date))+' à '+esc(nx.time)+', '+esc(nx.short||nx.title):'Rien de majeur prévu cette semaine.'}</span></div></div>`;
+}
+
+/* ---------- vue Desk ---------- */
+function deskView(){
+  const d=today(),all=evs(),td=all.filter(e=>e.date===d),wk=all.filter(e=>e.date>d),st=settings();
+  const tr=tradesSorted().filter(t=>t.date===d),pnl=tr.reduce((a,t)=>a+tradeCalc(t).usd,0);
+  const used=Math.max(0,-pnl),left=Math.max(0,st.maxLoss-used),pct=Math.min(100,used/st.maxLoss*100),buf=st.equity-st.floor;
+  const chk=(getDoc('days',d)||{}).check||{},nChk=CHECKS.filter(([k])=>chk[k]).length;
+  const n=nowMin();
+  const evRow=e=>`<div class="ev${isBig(e)?' big':''}${e.date===d&&mins(e.time)<n-15?' past':''}"><div class="t">${esc(e.time)}</div><div><div class="n">${esc(e.title)}${isBig(e)?'<span class="lbl r">GROSSE ANNONCE</span>':'<span class="lbl a">À surveiller</span>'}</div><div class="d">${[e.forecast&&'Prévu : '+esc(e.forecast),e.previous&&'Précédent : '+esc(e.previous),e.actual&&'<b>Réel : '+esc(e.actual)+'</b>'].filter(Boolean).join(' · ')}${e.note?(e.forecast||e.previous||e.actual?'<br>':'')+esc(e.note):''}</div></div></div>`;
+  const days=[...new Set(wk.map(e=>e.date))];
+  const at=brief&&(brief._at||brief.updatedAt)?new Date(brief._at||brief.updatedAt):null;
+  return `<div class="cols"><div>
+    <h2>La journée <small>heure de Paris</small></h2>
+    <div class="card" style="padding:8px"><div class="fig" id="band"></div></div>
+    <h2>Annonces du jour <small>${td.length?td.length+' au calendrier':''}</small></h2>
+    <div class="card tight">${td.length?td.map(evRow).join(''):'<p class="empty">Aucune annonce importante aujourd\'hui. Le marché suivra surtout les news.</p>'}</div>
+    <h2>News importantes</h2>
+    <div class="card tight"><ul class="news">${(brief&&brief.news||[]).map(x=>`<li><span class="tag">${esc(x.tag||'Marché')}</span><b>${esc(x.title)}</b>${x.note?'<p>'+esc(x.note)+'</p>':''}</li>`).join('')||'<li class="empty">Pas de news pour l\'instant.</li>'}</ul></div>
+    <h2>Cette semaine</h2>
+    <div class="card tight">${days.length?days.map(dd=>{const l=wk.filter(e=>e.date===dd);return `<div class="dayh${l.some(isBig)?' hot':''}">${esc(dayName(dd))}</div>`+l.map(evRow).join('')}).join(''):'<p class="empty">Rien d\'autre de prévu cette semaine.</p>'}</div>
+    <p class="note">${at?'Calendrier mis à jour le '+esc(at.toLocaleDateString('fr-FR',{day:'numeric',month:'long'}))+' à '+pad(at.getHours())+':'+pad(at.getMinutes())+(brief.source?' · '+esc(brief.source):'')+'. ':''}Il se met à jour chaque matin de semaine vers 7h40. Pour les annonces en direct : <a href="https://www.financialjuice.com/Futures/SP" target="_blank" rel="noopener">FinancialJuice</a>.</p>
+    ${syncErr?'<p class="msg">'+esc(syncErr)+'</p>':''}
+  </div><div class="side">
+    <h2>Risque du jour</h2>
+    <div class="card risk">
+      <div class="mute" style="font-size:14px">Il te reste avant ta perte max</div>
+      <div class="big num ${left<=0?'down':''}">${money(left)}</div>
+      <div class="mute" style="font-size:14px">soit ${(left/st.pt).toFixed(1).replace('.',',')} points sur 1 contrat</div>
+      <div class="meter"><i style="width:${pct}%"></i></div>
+      ${left<=0?'<p class="stop">Limite atteinte : on arrête pour aujourd\'hui.</p>':''}
+      <div class="kv"><span>Résultat du jour · ${tr.length} trade${tr.length>1?'s':''}</span><b class="${pnl>=0?'up':'down'}">${money(pnl)}</b>
+      <span>Perte max de session</span><b><input id="sMax" inputmode="decimal" value="${esc(st.maxLoss)}"></b>
+      <span>Solde du compte</span><b><input id="sEq" inputmode="decimal" value="${esc(st.equity)}"></b>
+      <span>Marge avant ${money(st.floor)}</span><b class="${buf<300?'down':''}">${money(buf)}</b></div>
+      <p class="note">Mets le solde à jour quand il change sur Tradovate.</p>
+    </div>
+    <h2>Avant de trader <small>${nChk}/${CHECKS.length}</small></h2>
+    <div class="card check" id="check">${CHECKS.map(([k,t])=>`<label class="${chk[k]?'ok':''}"><input type="checkbox" data-k="${k}" ${chk[k]?'checked':''}><span>${t}</span></label>`).join('')}</div>
+  </div></div>`;
+}
+function drawBand(){
+  const box=$('band');if(!box)return;
+  const W=box.clientWidth,H=box.clientHeight;if(!W)return;
+  const L=10,R=10,T=30,B=26,x=h=>L+(W-L-R)*h/24,d=today(),n=new Date();
+  let s='';
+  [[0,9,'Nuit'],[9,14,'Londres'],[15.5,22,'Séance US']].forEach(([a,b,t])=>{s+=`<rect x="${x(a)}" y="${T}" width="${x(b)-x(a)}" height="${H-T-B}" rx="6" fill="var(--accbg)"/><text x="${x(a)+7}" y="${T+17}" fill="var(--mute)">${t}</text>`});
+  const step=W<520?6:3;
+  for(let h=0;h<=24;h+=step)s+=`<text x="${x(h)}" y="${H-8}" text-anchor="${h===0?'start':h===24?'end':'middle'}" fill="var(--mute)">${h}h</text>`;
+  const td=evs().filter(e=>e.date===d&&mins(e.time)!=null);
+  td.forEach((e,i)=>{const X=x(mins(e.time)/60),c=isBig(e)?'var(--red)':'var(--amb)',y=T+40+(i%2)*32,anc=X>W*.68?'end':'start',dx=anc==='end'?-11:11;
+    s+=`<line x1="${X}" y1="${T}" x2="${X}" y2="${H-B}" stroke="${c}" stroke-width="${isBig(e)?3:2}"/><circle cx="${X}" cy="${y}" r="${isBig(e)?7:5}" fill="${c}"/><text x="${X+dx}" y="${y+4}" text-anchor="${anc}" fill="${c}" font-weight="700">${esc(e.time)} ${esc(e.short||e.title)}</text>`});
+  if(!td.length)s+=`<text x="${W/2}" y="${(T+H-B)/2+24}" text-anchor="middle" fill="var(--mute)">Pas d'annonce importante aujourd'hui</text>`;
+  const nx=x(n.getHours()+n.getMinutes()/60);
+  s+=`<line x1="${nx}" y1="${T-8}" x2="${nx}" y2="${H-B}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 3"/><text x="${nx}" y="${T-12}" text-anchor="${nx>W-50?'end':nx<50?'start':'middle'}" fill="var(--ink)" font-weight="700">${pad(n.getHours())}:${pad(n.getMinutes())}</text>`;
+  box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Sessions et annonces de la journée">${s}</svg>`;
+}
+let ro=null;
+function bindDesk(){
+  if(ro)ro.disconnect();const b=$('band');if(b){ro=new ResizeObserver(drawBand);ro.observe(b)}
+  const st=settings();
+  $('sMax').onchange=e=>{const v=dec(e.target.value);put('settings','main',{...st,maxLoss:v>0?v:150});render()};
+  $('sEq').onchange=e=>{const v=dec(e.target.value);if(!isNaN(v))put('settings','main',{...st,equity:v});render()};
+  $('check').querySelectorAll('input').forEach(i=>i.onchange=()=>{const d=today(),cur=getDoc('days',d)||{};put('days',d,{...cur,check:{...(cur.check||{}),[i.dataset.k]:i.checked}});render()});
+}
+
+/* ---------- vue Coach ---------- */
+const fmtAi=t=>esc(t).replace(/^#{1,3}\s*(.+)$/gm,'<b>$1</b>').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
+function coachView(){
+  const st=settings();
+  return `<div class="cols"><div>
+    <h2>Ton plan</h2>
+    <div class="card">
+      <label class="drop" for="shotIn"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg><b>Ajouter des captures d'écran</b><span style="font-size:13px">1 min, 30 min, 4h… jusqu'à 5 images</span></label>
+      <input type="file" id="shotIn" accept="image/*" multiple hidden>
+      <div class="thumbs" id="thumbs">${shots.map((s,i)=>`<div><img src="data:image/jpeg;base64,${s.data}" alt="Capture ${i+1}"><button data-rm="${i}" aria-label="Retirer">×</button></div>`).join('')}</div>
+      <label class="f">Mon plan pour la session<textarea id="plan" placeholder="Ex. : acheter la zone 7345-7355 au retour sur le VWAP, stop sous le VWAP à 7338, objectif plus haut du jour 7379.">${esc(getDoc('drafts','plan')?.text||'')}</textarea></label>
+      <div class="row"><button class="btn" id="askBtn" ${coachBusy?'disabled':''}>Analyser mon plan</button>${turns.length?'<button class="btn ghost" id="newBtn">Nouvelle analyse</button>':''}</div>
+    </div>
+    <h2>Analyse</h2>
+    <div id="chat">${turns.length?turns.map((t,i)=>i===0?`<div class="bubble me">${esc(t.content)}${shots.length&&t.withShots?'\n📎 '+t.withShots+' capture(s)':''}</div>`:`<div class="bubble ${t.role==='user'?'me':'ai'}">${t.role==='user'?esc(t.content):fmtAi(t.content)}</div>`).join(''):'<p class="empty">Ajoute tes captures et ton plan : le coach te donne la tendance, les niveaux, ce qui tient et ce qui coince dans ton plan.</p>'}
+      ${coachBusy?'<div class="wait"><div class="spin"></div>Le coach regarde tes graphiques…</div>':''}
+      ${coachErr?'<p class="msg">'+esc(coachErr)+'</p>':''}</div>
+    ${turns.length&&!coachBusy?'<div class="ask"><input id="q" placeholder="Une question sur l\'analyse ?" enterkeyhint="send"><button class="btn" id="qBtn">Envoyer</button></div>':''}
+  </div><div class="side">
+    <h2>Ma stratégie <small>le coach s'en sert</small></h2>
+    <div class="card"><label class="f" style="margin-top:0"><textarea id="strat" style="min-height:240px">${esc(st.strategy)}</textarea></label><p class="note" id="stratNote">Enregistrée automatiquement.</p></div>
+  </div></div>`;
+}
+function system(){
+  const st=settings(),d=today(),n=new Date();
+  const up=evs().filter(e=>e.date>=d).slice(0,10).map(e=>`${e.date} ${e.time} ${e.title} (${isBig(e)?'GROSSE ANNONCE':'à surveiller'})${e.forecast?', prévu '+e.forecast:''}`).join('\n')||'aucune';
+  const pnl=tradesSorted().filter(t=>t.date===d).reduce((a,t)=>a+tradeCalc(t).usd,0);
+  return `Tu es le coach de trading d'un scalpeur sur le MES. Tu es exigeant, franc et concret. Réponds en français, en phrases courtes, sans tableau, avec ces parties en gras : **Tendance** (court terme et long terme), **Niveaux importants**, **Ton plan : ce qui tient**, **Ton plan : ce qui coince**, **Zones d'entrée possibles** (avec le stop en points), **Attention** (annonces, horaires, risque). Si le plan est mauvais ou force un trade, dis-le clairement. Vérifie que chaque stop respecte ses règles. Si tu ne lis pas bien un prix sur une capture, dis-le au lieu d'inventer. Termine par une phrase courte rappelant que la décision lui revient.\n\nSa stratégie :\n${st.strategy}\n\nAnnonces à venir (heure de Paris) :\n${up}\n\nNous sommes le ${d}, il est ${pad(n.getHours())}:${pad(n.getMinutes())} à Paris. Résultat du jour : ${pnl.toFixed(2)} $ pour une perte max de session de ${st.maxLoss} $.`;
+}
+async function shrink(file){
+  const url=URL.createObjectURL(file);
+  try{const img=await new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ko;i.src=url});
+    const s=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement('canvas');
+    c.width=Math.round(img.naturalWidth*s);c.height=Math.round(img.naturalHeight*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    return {media_type:'image/jpeg',data:c.toDataURL('image/jpeg',.85).split(',')[1]}}
+  finally{URL.revokeObjectURL(url)}
+}
+async function runCoach(images){
+  coachBusy=true;coachErr='';render();
+  try{const {text}=await fn('coach',{system:system(),messages:turns.map(({role,content})=>({role,content})),images});turns.push({role:'assistant',content:text||'(pas de réponse)'})}
+  catch(e){turns.pop();coachErr=/IA :|Clé/.test(e.message)?'Le coach ne répond pas : '+e.message:niceErr(e.message)}
+  coachBusy=false;render();
+  const c=$('chat');if(c)c.lastElementChild?.scrollIntoView({behavior:'smooth',block:'start'});
+}
+let stratT=null,planT=null;
+function bindCoach(){
+  $('shotIn').onchange=async e=>{const fs=[...e.target.files].slice(0,5-shots.length);for(const f of fs){try{shots.push(await shrink(f))}catch(x){coachErr='Une image n\'a pas pu être lue.'}}render()};
+  $('thumbs').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{shots.splice(+b.dataset.rm,1);render()});
+  $('plan').oninput=e=>{clearTimeout(planT);const v=e.target.value;planT=setTimeout(()=>put('drafts','plan',{text:v}),700)};
+  $('strat').oninput=e=>{clearTimeout(stratT);$('stratNote').textContent='…';const v=e.target.value;stratT=setTimeout(()=>{put('settings','main',{...settings(),strategy:v});const n=$('stratNote');if(n)n.textContent='Enregistrée.'},800)};
+  $('askBtn').onclick=()=>{const p=$('plan').value.trim();if(!p&&!shots.length){coachErr='Ajoute au moins une capture ou ton plan.';render();return}
+    turns=[{role:'user',content:(p?'Mon plan : '+p:'Je n\'ai pas encore écrit de plan : analyse mes graphiques.')+(shots.length?'\n('+shots.length+' capture(s) jointe(s))':''),withShots:shots.length}];runCoach(shots)};
+  const nb=$('newBtn');if(nb)nb.onclick=()=>{turns=[];shots=[];coachErr='';render()};
+  const q=$('q'),qb=$('qBtn');
+  if(qb){const send=()=>{const v=q.value.trim();if(!v)return;turns.push({role:'user',content:v});runCoach(shots)};qb.onclick=send;q.onkeydown=e=>{if(e.key==='Enter')send()}}
+}
+
+/* ---------- vue Journal ---------- */
+function journalView(){
+  const ts=tradesSorted(),c=ts.map(tradeCalc),n=ts.length,w=c.filter(x=>x.pts>0).length,tot=c.reduce((a,x)=>a+x.usd,0),avgR=n?c.reduce((a,x)=>a+x.r,0)/n:0;
+  return `<div class="stats"><div><span>Trades</span><b>${n}</b></div><div><span>Gagnants</span><b>${n?Math.round(w/n*100):0} %</b></div><div><span>R moyen</span><b class="${avgR>=0?'up':'down'}">${avgR.toFixed(2).replace('.',',')}</b></div><div><span>Total</span><b class="${tot>=0?'up':'down'}">${money(tot)}</b></div></div>
+  <div class="cols" style="margin-top:20px"><div>
+    <h2>Historique</h2>
+    <div class="card tight">${n?'<ul class="trades">'+ts.map(t=>{const k=tradeCalc(t);return `<li><div><div class="a">${t.side==='short'?'Vente':'Achat'} · ${esc(t.entry)} → ${esc(t.exit)}${t.qty>1?' · '+t.qty+' contrats':''}</div><div class="b">${esc(dayName(t.date))} · stop ${esc(t.stop)} · ${k.pts>=0?'+':''}${k.pts.toFixed(2).replace('.',',')} pts · ${k.r.toFixed(1).replace('.',',')} R</div></div><div class="p ${k.usd>=0?'up':'down'}">${money(k.usd)}</div><div class="x"><span class="b">${esc(t.note||'')}</span><button class="del" data-del="${esc(t.id)}">Supprimer</button></div></li>`}).join('')+'</ul>':'<p class="empty">Aucun trade pour l\'instant. Ajoute ton premier à droite.</p>'}</div>
+  </div><div class="side first">
+    <h2>Nouveau trade</h2>
+    <form class="card" id="tf">
+      <div class="side2"><button type="button" class="l" aria-pressed="${tSide==='long'}" data-side="long">Achat</button><button type="button" class="s" aria-pressed="${tSide==='short'}" data-side="short">Vente</button></div>
+      <div class="grid5"><label class="f">Entrée<input id="tE" inputmode="decimal" required></label><label class="f">Stop<input id="tS" inputmode="decimal" required></label><label class="f">Sortie<input id="tX" inputmode="decimal" required></label><label class="f">Contrats<input id="tQ" inputmode="numeric" value="1"></label></div>
+      <label class="f">Note : setup, émotion, erreur<input id="tN"></label>
+      <div class="preview" id="tP">Remplis l'entrée, le stop et la sortie.</div>
+      <div class="row"><button class="btn">Ajouter le trade</button></div>
+      <p class="msg" id="tMsg"></p>
+    </form>
+  </div></div>`;
+}
+function bindJournal(){
+  document.querySelectorAll('[data-side]').forEach(b=>b.onclick=()=>{tSide=b.dataset.side;document.querySelectorAll('[data-side]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.side===tSide));prev()});
+  const prev=()=>{const t={side:tSide,entry:dec($('tE').value),stop:dec($('tS').value),exit:dec($('tX').value),qty:Math.max(1,parseInt($('tQ').value)||1)};
+    if([t.entry,t.stop,t.exit].some(isNaN)){$('tP').textContent='Remplis l\'entrée, le stop et la sortie.';return}
+    const k=tradeCalc(t),risk=Math.abs(t.entry-t.stop);$('tP').innerHTML=`Risque ${risk.toFixed(2).replace('.',',')} pts${risk>15?' <b class="down">(au-dessus de 15 pts)</b>':''} · résultat <b class="${k.usd>=0?'up':'down'}">${money(k.usd)}</b> · ${k.r.toFixed(1).replace('.',',')} R`};
+  ['tE','tS','tX','tQ'].forEach(i=>$(i).oninput=prev);
+  $('tf').onsubmit=e=>{e.preventDefault();const t={side:tSide,entry:dec($('tE').value),stop:dec($('tS').value),exit:dec($('tX').value),qty:Math.max(1,parseInt($('tQ').value)||1),note:$('tN').value.trim(),date:today(),ts:Date.now()};
+    if([t.entry,t.stop,t.exit].some(isNaN)){$('tMsg').textContent='Entrée, stop et sortie doivent être des nombres.';return}
+    put('trades','t'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),t);render()};
+  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(b.classList.contains('armed')){drop('trades',b.dataset.del);render()}else{b.classList.add('armed');b.textContent='Confirmer';setTimeout(()=>{b.classList.remove('armed');b.textContent='Supprimer'},3000)}});
+}
+
+/* ---------- rendu ---------- */
+function render(){
+  const d=new Date();$('date').textContent=d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})+' · MES';
+  const logged=!!session&&cfgOk();
+  $('login').hidden=logged;$('tabs').hidden=!logged;$('gear').hidden=!logged;$('spacer').hidden=logged;
+  if(!cfgOk()){$('lMsg').textContent='Réglages de connexion manquants (config.js).'}
+  renderAlert();
+  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));
+  if(!logged){$('view').innerHTML='';return}
+  $('view').innerHTML=tab==='coach'?coachView():tab==='journal'?journalView():deskView();
+  if(tab==='desk')bindDesk();else if(tab==='coach')bindCoach();else bindJournal();
+}
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;tab=b.dataset.tab;try{history.replaceState(null,'','?vue='+tab)}catch(x){}render();scrollTo({top:0})};
+
+/* ---------- alertes (notifications) ---------- */
+let notif={lead:15,morning:true,at:'08:00'};try{notif={...notif,...JSON.parse(localStorage.getItem(NOTIF_KEY)||'{}')}}catch(e){}
+const pushOk=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+const b64=s=>{const p='='.repeat((4-s.length%4)%4),b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(b,c=>c.charCodeAt(0))};
+const nMsg=(t,ok)=>{$('nMsg').textContent=t;$('nMsg').className='msg'+(ok===false?'':' ok')};
+async function curSub(){if(!pushOk())return null;return (await navigator.serviceWorker.ready).pushManager.getSubscription()}
+async function refreshNotif(){
+  $('nLead').value=String(notif.lead);$('nMorn').checked=!!notif.morning;$('nMornAt').value=notif.at;
+  if(!pushOk()){$('nOn').hidden=true;nMsg('Pour les alertes, installe l\'appli sur ton écran d\'accueil (sur iPhone : Partager, puis « Sur l\'écran d\'accueil »).',false);return}
+  const s=await curSub().catch(()=>null),on=!!s&&Notification.permission==='granted';
+  $('nOn').hidden=on;$('nTest').hidden=!on;$('nOff').hidden=!on;
+}
+async function saveNotif(){
+  try{localStorage.setItem(NOTIF_KEY,JSON.stringify(notif))}catch(e){}
+  try{const s=await curSub();if(s&&session){await api('trading_push_subs?endpoint=eq.'+encodeURIComponent(s.endpoint),'PATCH',{lead_min:notif.lead,morning_on:notif.morning,morning_at:notif.at},{Prefer:'return=minimal'});nMsg('Réglage enregistré.')}}catch(e){nMsg(niceErr(e.message),false)}
+}
+$('nLead').onchange=e=>{notif.lead=+e.target.value;saveNotif()};
+$('nMorn').onchange=e=>{notif.morning=e.target.checked;saveNotif()};
+$('nMornAt').onchange=e=>{if(/^\d\d:\d\d$/.test(e.target.value)){notif.at=e.target.value;saveNotif()}};
+$('nOn').onclick=async()=>{nMsg('Activation…');
+  try{if(await Notification.requestPermission()!=='granted')throw new Error('Les notifications sont bloquées : autorise-les pour cette appli dans les réglages.');
+    const kr=await fetch(FN+'?action=key');if(!kr.ok)throw new Error('Le service d\'alertes ne répond pas ('+kr.status+').');
+    const {publicKey}=await kr.json(),reg=await navigator.serviceWorker.ready;
+    let s=await reg.pushManager.getSubscription();if(!s)s=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(publicKey)});
+    await api('trading_push_subs?on_conflict=endpoint','POST',[{user_id:session.user.id,endpoint:s.endpoint,sub:s.toJSON(),lead_min:notif.lead,morning_on:notif.morning,morning_at:notif.at}],{Prefer:'resolution=merge-duplicates,return=minimal'});
+    nMsg('Alertes activées. Appuie sur « Envoyer un test » pour vérifier.')}
+  catch(e){nMsg(niceErr(e.message),false)}refreshNotif()};
+$('nTest').onclick=async()=>{nMsg('Envoi…');try{const j=await fn('test');if(!j.sent)throw new Error('Rien n\'a été envoyé : désactive puis réactive les alertes.');nMsg('Test envoyé : la notification arrive dans quelques secondes.')}catch(e){nMsg(niceErr(e.message),false)}};
+$('nOff').onclick=async()=>{try{const s=await curSub();if(s){await api('trading_push_subs?endpoint=eq.'+encodeURIComponent(s.endpoint),'DELETE').catch(()=>{});await s.unsubscribe()}nMsg('Alertes désactivées sur cet appareil.')}catch(e){nMsg(niceErr(e.message),false)}refreshNotif()};
+
+/* ---------- réglages ---------- */
+const getTheme=()=>{try{return localStorage.getItem('trading-theme')||'auto'}catch(e){return 'auto'}};
+function paintTheme(){const t=getTheme();document.querySelectorAll('[data-theme-set]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.themeSet===t))}
+$('themeC').onclick=e=>{const b=e.target.closest('[data-theme-set]');if(!b)return;const t=b.dataset.themeSet;try{localStorage.setItem('trading-theme',t)}catch(x){}
+  if(t==='auto')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=t;paintTheme();render()};
+$('gear').onclick=()=>{$('setS').classList.add('on');$('who').textContent='Connecté : '+(session?.user?.email||'');paintTheme();refreshNotif()};
+$('setClose').onclick=()=>$('setS').classList.remove('on');
+$('setS').onclick=e=>{if(e.target.id==='setS')$('setS').classList.remove('on')};
+
+/* ---------- connexion ---------- */
+$('loginF').onsubmit=async e=>{e.preventDefault();$('lMsg').textContent='';$('lBtn').disabled=true;
+  try{saveSession(sessFrom(await authCall('token?grant_type=password',{email:$('lEmail').value.trim(),password:$('lPass').value})));render();await syncNow()}
+  catch(err){$('lMsg').textContent=niceErr(err.message)}$('lBtn').disabled=false};
+$('sBtn').onclick=async()=>{const email=$('lEmail').value.trim(),password=$('lPass').value;$('lMsg').className='msg';
+  if(!email||password.length<6){$('lMsg').textContent='Entre ton e-mail et un mot de passe d\'au moins 6 caractères.';return}
+  $('sBtn').disabled=true;
+  try{const j=await authCall('signup',{email,password});if(j.access_token){saveSession(sessFrom(j));render();await syncNow()}else{$('lMsg').className='msg ok';$('lMsg').textContent='Compte créé. Confirme ton e-mail, puis reviens te connecter.'}}
+  catch(err){$('lMsg').textContent=/registered|exists/i.test(err.message)?'Ce compte existe déjà : appuie sur « Se connecter ».':niceErr(err.message)}$('sBtn').disabled=false};
+$('logout').onclick=()=>{$('setS').classList.remove('on');saveSession(null);store={docs:{},pending:{}};lsSave();render()};
+
+/* ---------- démarrage ---------- */
+lsLoad();loadSession();render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if(session)syncNow();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncNow()});
+addEventListener('online',syncNow);
+setInterval(()=>{if(document.hidden)return;renderAlert();drawBand()},30000);
+setInterval(()=>{if(!document.hidden)syncNow()},120000);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "id": "./",
+  "name": "Trading",
+  "short_name": "Trading",
+  "description": "Desk de trading : calendrier économique, grosses annonces, risque du jour, coach IA et journal",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1020",
+  "theme_color": "#0b1020",
+  "icons": [
+    {"src": "icon-trading-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-trading-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+  ]
+}

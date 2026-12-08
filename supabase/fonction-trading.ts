@@ -1,0 +1,147 @@
+// Fonction Supabase « Trading » : coach IA (avec captures d'écran), alerte avant les grosses annonces, résumé du matin.
+// Secret utilisé : ANTHROPIC_API_KEY (le même que pour Cuisine, déjà dans le projet).
+// Les clés des notifications se créent toutes seules au premier usage (table privée trading_push_config).
+import webpush from "npm:web-push@3.6.7";
+import postgres from "npm:postgres@3.4.5";
+
+const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 3 });
+const SUPA = Deno.env.get("SUPABASE_URL")!;
+const MODEL = "claude-sonnet-5-5";
+const SITE = "https://jorissou.github.io/Trading/";
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+};
+const json = (o: unknown, status = 200) =>
+  new Response(JSON.stringify(o), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+
+async function who(req: Request): Promise<string | null> {
+  const r = await fetch(SUPA + "/auth/v1/user", {
+    headers: { apikey: req.headers.get("apikey") || Deno.env.get("SUPABASE_ANON_KEY") || "", Authorization: req.headers.get("authorization") || "" },
+  });
+  const u = r.ok ? await r.json() : null;
+  return u?.id || null;
+}
+
+/* ---------- Coach : Claude lit le plan et les captures ---------- */
+type Msg = { role: "user" | "assistant"; content: string };
+type Img = { media_type: string; data: string };
+const OK_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+async function coach(system: string, messages: Msg[], images: Img[]) {
+  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!key) throw new Error("Clé Anthropic manquante dans les secrets Supabase");
+  const msgs = messages.filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
+    .slice(-12).map((m) => ({ role: m.role, content: [{ type: "text", text: m.content.slice(0, 8000) }] as unknown[] }));
+  if (!msgs.length || msgs[msgs.length - 1].role !== "user") throw new Error("demande vide");
+  const imgs = (images || []).filter((i) => i && OK_TYPES.includes(i.media_type) && typeof i.data === "string" && i.data.length < 7_000_000).slice(0, 5);
+  const firstUser = msgs.find((m) => m.role === "user");
+  if (firstUser && imgs.length) firstUser.content = [...imgs.map((i) => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } })), ...firstUser.content];
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: MODEL, max_tokens: 2500, system: String(system || "").slice(0, 12000), messages: msgs }),
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error("IA : " + (j?.error?.message || r.status));
+  return (j.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
+}
+
+/* ---------- Notifications ---------- */
+type Cfg = { public_key: string; private_key: string; cron_token: string };
+async function config(): Promise<Cfg> {
+  let rows = await sql`select public_key, private_key, cron_token from public.trading_push_config where id = 1`;
+  if (!rows.length || !rows[0].public_key) {
+    const k = webpush.generateVAPIDKeys();
+    await sql`insert into public.trading_push_config (id, public_key, private_key, cron_token)
+              values (1, ${k.publicKey}, ${k.privateKey}, ${crypto.randomUUID()})
+              on conflict (id) do update set public_key = excluded.public_key, private_key = excluded.private_key, cron_token = excluded.cron_token
+              where public.trading_push_config.public_key is null`;
+    rows = await sql`select public_key, private_key, cron_token from public.trading_push_config where id = 1`;
+  }
+  return rows[0] as unknown as Cfg;
+}
+function parisNow() {
+  const p = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", weekday: "short", hourCycle: "h23" }).formatToParts(new Date());
+  const g = (t: string) => p.find((x) => x.type === t)?.value || "";
+  return { min: Number(g("hour")) * 60 + Number(g("minute")), date: g("year") + "-" + g("month") + "-" + g("day"), wd: g("weekday") };
+}
+const minutes = (hhmm: string) => Number(String(hhmm).slice(0, 2)) * 60 + Number(String(hhmm).slice(3, 5));
+type Ev = { date: string; time: string; title: string; short?: string; stars: number; forecast?: string };
+async function events(): Promise<Ev[]> {
+  const r = await sql`select data from public.trading_brief where id = 'current'`;
+  return ((r[0]?.data?.events || []) as Ev[]).filter((e) => e && e.date && /^\d\d:\d\d$/.test(String(e.time)));
+}
+type Sub = { endpoint: string; user_id: string; sub: unknown; lead_min: number; morning_at: string; morning_on: boolean; last_morning: string | null; sent: string[] };
+async function send(cfg: Cfg, s: Sub, msg: { title: string; body: string; tag: string }) {
+  webpush.setVapidDetails(SITE, cfg.public_key, cfg.private_key);
+  try { await webpush.sendNotification(s.sub as any, JSON.stringify(msg), { TTL: 1800, urgency: "high" }); return true; }
+  catch (e) {
+    const code = (e as { statusCode?: number }).statusCode;
+    if (code === 404 || code === 410) await sql`delete from public.trading_push_subs where endpoint = ${s.endpoint}`;
+    return false;
+  }
+}
+const big = (e: Ev) => Number(e.stars) >= 3;
+function morningText(evs: Ev[], date: string) {
+  const today = evs.filter((e) => e.date === date).sort((a, b) => a.time.localeCompare(b.time));
+  const b = today.filter(big);
+  if (!b.length) return { title: "Desk de trading", body: "Pas d'annonce majeure aujourd'hui." + (today.length ? " À surveiller : " + today.map((e) => e.time + " " + (e.short || e.title)).join(", ") + "." : "") };
+  return { title: "🔴 " + b.length + " grosse" + (b.length > 1 ? "s" : "") + " annonce" + (b.length > 1 ? "s" : "") + " aujourd'hui", body: b.map((e) => e.time + " " + e.title).join(" · ") };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  const action = new URL(req.url).searchParams.get("action");
+  try {
+    if (action === "key") return json({ publicKey: (await config()).public_key });
+
+    if (action === "cron" && req.method === "POST") {
+      const cfg = await config();
+      if (req.headers.get("x-cron-token") !== cfg.cron_token) return json({ error: "interdit" }, 403);
+      const now = parisNow(), evs = await events();
+      const subs = (await sql`select endpoint, user_id::text as user_id, sub, lead_min, morning_at, morning_on, last_morning::text as last_morning, sent from public.trading_push_subs`) as unknown as Sub[];
+      const weekday = !["Sat", "Sun"].includes(now.wd);
+      let sent = 0;
+      for (const s of subs) {
+        if (weekday && s.morning_on && s.last_morning !== now.date) {
+          const d = now.min - minutes(s.morning_at);
+          if (d >= 0 && d < 30) {
+            await sql`update public.trading_push_subs set last_morning = ${now.date} where endpoint = ${s.endpoint}`;
+            if (await send(cfg, s, { ...morningText(evs, now.date), tag: "trading-matin" })) sent++;
+          }
+        }
+        const done = new Set((s.sent || []).map(String));
+        for (const e of evs.filter((x) => x.date === now.date && big(x))) {
+          const k = e.date + "_" + e.time + "_" + (e.short || e.title);
+          const left = minutes(e.time) - now.min;
+          if (left < 0 || left > (s.lead_min || 15) || done.has(k)) continue;
+          done.add(k);
+          await sql`update public.trading_push_subs set sent = ${sql.json([...done].slice(-40))} where endpoint = ${s.endpoint}`;
+          const body = (left <= 1 ? "Maintenant" : "Dans " + left + " min") + " : " + e.title + (e.forecast ? " (prévu " + e.forecast + ")" : "") + ". Attention à la volatilité.";
+          if (await send(cfg, s, { title: "🔴 Grosse annonce à " + e.time, body, tag: "trading-" + k })) sent++;
+        }
+      }
+      return json({ sent, subscriptions: subs.length });
+    }
+
+    // tout le reste demande d'être connecté à l'appli
+    const uid = await who(req);
+    if (!uid) return json({ error: "non connecté" }, 401);
+
+    if (action === "coach" && req.method === "POST") {
+      const { system, messages, images } = await req.json();
+      return json({ text: await coach(system, messages, images) });
+    }
+    if (action === "test" && req.method === "POST") {
+      const cfg = await config();
+      const subs = (await sql`select endpoint, user_id::text as user_id, sub from public.trading_push_subs where user_id = ${uid}`) as unknown as Sub[];
+      let n = 0;
+      for (const s of subs) if (await send(cfg, s, { title: "🔴 Test du Desk", body: "Les alertes avant les grosses annonces arriveront comme ça.", tag: "trading-test" })) n++;
+      return json({ sent: n, subscriptions: subs.length });
+    }
+    return json({ error: "action inconnue" }, 400);
+  } catch (e) {
+    return json({ error: String((e as Error).message || e) }, 500);
+  }
+});
