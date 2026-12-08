@@ -149,7 +149,12 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
 .bubble.me{background:var(--accbg)}
 .bubble.ai{background:var(--card);border:1px solid var(--line)}
 .bubble.ai b{color:var(--acc)}
-.ask{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;margin-top:12px}
+.ask{display:grid;grid-template-columns:minmax(0,1fr) max-content max-content;gap:8px;margin-top:12px}
+.mic{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.mic svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.mic.on{background:var(--red);color:#fff;border-color:var(--red);animation:micp 1.4s infinite}
+.mic.ico{width:46px;padding:0}
+@keyframes micp{0%{box-shadow:0 0 0 0 rgba(224,38,62,.5)}70%{box-shadow:0 0 0 10px rgba(224,38,62,0)}100%{box-shadow:0 0 0 0 rgba(224,38,62,0)}}
 .ask input{padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);font-size:16px;min-height:46px}
 .wait{display:flex;gap:10px;align-items:center;color:var(--mute);margin-top:12px}
 .spin{width:18px;height:18px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--acc);animation:sp 1s linear infinite}
@@ -321,7 +326,7 @@ async function syncNow(){
   busySync=true;
   try{await pull();await push();syncErr=''}
   catch(e){let m=e&&e.message||'Erreur';if(m==='session'||/refresh|token/i.test(m)){saveSession(null);m=''}syncErr=niceErr(m)}
-  busySync=false;if(!coachBusy&&!document.activeElement?.matches('input,textarea,select'))render();
+  busySync=false;if(!coachBusy&&!rec&&!document.activeElement?.matches('input,textarea,select'))render();
   if(session&&!syncErr&&Object.keys(store.pending).length)schedule();
 }
 function schedule(){if(!session)return;clearTimeout(syncT);syncT=setTimeout(syncNow,800)}
@@ -423,13 +428,14 @@ function coachView(){
       <input type="file" id="shotIn" accept="image/*" multiple hidden>
       <div class="thumbs" id="thumbs">${shots.map((s,i)=>`<div><img src="data:image/jpeg;base64,${s.data}" alt="Capture ${i+1}"><button data-rm="${i}" aria-label="Retirer">×</button></div>`).join('')}</div>
       <label class="f">Mon plan pour la session<textarea id="plan" placeholder="Ex. : acheter la zone 7345-7355 au retour sur le VWAP, stop sous le VWAP à 7338, objectif plus haut du jour 7379.">${esc(getDoc('drafts','plan')?.text||'')}</textarea></label>
-      <div class="row"><button class="btn" id="askBtn" ${coachBusy?'disabled':''}>Analyser mon plan</button>${turns.length?'<button class="btn ghost" id="newBtn">Nouvelle analyse</button>':''}</div>
+      <div class="row">${SR?'<button type="button" class="btn ghost mic" id="micPlan"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Dicter mon plan</span></button>':''}<button class="btn" id="askBtn" ${coachBusy?'disabled':''}>Analyser mon plan</button>${turns.length?'<button class="btn ghost" id="newBtn">Nouvelle analyse</button>':''}</div>
     </div>
     <h2>Analyse</h2>
     <div id="chat">${turns.length?turns.map((t,i)=>i===0?`<div class="bubble me">${esc(t.content)}${shots.length&&t.withShots?'\n📎 '+t.withShots+' capture(s)':''}</div>`:`<div class="bubble ${t.role==='user'?'me':'ai'}">${t.role==='user'?esc(t.content):fmtAi(t.content)}</div>`).join(''):'<p class="empty">Ajoute tes captures et ton plan : le coach te donne la tendance, les niveaux, ce qui tient et ce qui coince dans ton plan.</p>'}
       ${coachBusy?'<div class="wait"><div class="spin"></div>Le coach regarde tes graphiques…</div>':''}
       ${coachErr?'<p class="msg">'+esc(coachErr)+'</p>':''}</div>
-    ${turns.length&&!coachBusy?'<div class="ask"><input id="q" placeholder="Une question sur l\'analyse ?" enterkeyhint="send"><button class="btn" id="qBtn">Envoyer</button></div>':''}
+    ${turns.length&&!coachBusy?'<div class="ask"><input id="q" placeholder="Une question sur l\'analyse ?" enterkeyhint="send">'+(SR?'<button type="button" class="btn ghost mic ico" id="micQ" aria-label="Dicter la question"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span hidden></span></button>':'')+'<button class="btn" id="qBtn">Envoyer</button></div>':''}
+    <p class="msg" id="micMsg"></p>
   </div><div class="side">
     <h2>Ma stratégie <small>le coach s'en sert</small></h2>
     <div class="card"><label class="f" style="margin-top:0"><textarea id="strat" style="min-height:240px">${esc(st.strategy)}</textarea></label><p class="note" id="stratNote">Enregistrée automatiquement.</p></div>
@@ -457,14 +463,29 @@ async function runCoach(images){
   const c=$('chat');if(c)c.lastElementChild?.scrollIntoView({behavior:'smooth',block:'start'});
 }
 let stratT=null,planT=null;
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null;
+function dictate(btn,field,after){
+  if(rec){rec.stop();return}
+  const lab=btn.querySelector('span'),old=lab?lab.textContent:'';
+  const r=new SR();r.lang='fr-FR';r.continuous=true;r.interimResults=true;
+  const base=field.value.trim()?field.value.replace(/\s*$/,' '):'';let fin='';
+  const msg=t=>{const m=$('micMsg');if(m)m.textContent=t};msg('');
+  r.onresult=e=>{let tmp='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;if(e.results[i].isFinal)fin+=t.trim()+' ';else tmp+=t}field.value=base+fin+tmp};
+  r.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed')msg('Le micro est bloqué : autorise-le pour cette appli dans les réglages du téléphone.');else if(e.error!=='no-speech'&&e.error!=='aborted')msg('La dictée s\'est arrêtée. Réessaie.')};
+  r.onend=()=>{rec=null;field.value=(base+fin).trim();btn.classList.remove('on');if(lab&&old)lab.textContent=old;after&&after(field.value)};
+  try{r.start();rec=r;btn.classList.add('on');if(lab&&old)lab.textContent='J\'écoute… touche pour arrêter'}catch(e){msg('Impossible de lancer la dictée.')}
+}
 function bindCoach(){
   $('shotIn').onchange=async e=>{const fs=[...e.target.files].slice(0,5-shots.length);for(const f of fs){try{shots.push(await shrink(f))}catch(x){coachErr='Une image n\'a pas pu être lue.'}}render()};
   $('thumbs').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{shots.splice(+b.dataset.rm,1);render()});
   $('plan').oninput=e=>{clearTimeout(planT);const v=e.target.value;planT=setTimeout(()=>put('drafts','plan',{text:v}),700)};
   $('strat').oninput=e=>{clearTimeout(stratT);$('stratNote').textContent='…';const v=e.target.value;stratT=setTimeout(()=>{put('settings','main',{...settings(),strategy:v});const n=$('stratNote');if(n)n.textContent='Enregistrée.'},800)};
-  $('askBtn').onclick=()=>{const p=$('plan').value.trim();if(!p&&!shots.length){coachErr='Ajoute au moins une capture ou ton plan.';render();return}
+  $('askBtn').onclick=()=>{if(rec)rec.stop();const p=$('plan').value.trim();if(!p&&!shots.length){coachErr='Ajoute au moins une capture ou ton plan.';render();return}
     turns=[{role:'user',content:(p?'Mon plan : '+p:'Je n\'ai pas encore écrit de plan : analyse mes graphiques.')+(shots.length?'\n('+shots.length+' capture(s) jointe(s))':''),withShots:shots.length}];runCoach(shots)};
   const nb=$('newBtn');if(nb)nb.onclick=()=>{turns=[];shots=[];coachErr='';render()};
+  const mp=$('micPlan');if(mp)mp.onclick=()=>dictate(mp,$('plan'),v=>put('drafts','plan',{text:v}));
+  const mq=$('micQ');if(mq)mq.onclick=()=>dictate(mq,$('q'));
   const q=$('q'),qb=$('qBtn');
   if(qb){const send=()=>{const v=q.value.trim();if(!v)return;turns.push({role:'user',content:v});runCoach(shots)};qb.onclick=send;q.onkeydown=e=>{if(e.key==='Enter')send()}}
 }
