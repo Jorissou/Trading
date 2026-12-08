@@ -112,9 +112,15 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
 .stop{margin:10px 0 0;padding:10px 12px;border-radius:12px;background:var(--redbg);color:var(--red);font-weight:600}
 
 /* check-list */
-.check label{display:flex;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--line);cursor:pointer;font-size:15px}
-.check label:first-child{border-top:0}
-.check input{width:22px;height:22px;accent-color:var(--grn);flex:none}
+.check .it{display:flex;gap:6px;align-items:center;border-top:1px solid var(--line)}
+.check .it:first-child{border-top:0}
+.check label{flex:1;display:flex;gap:12px;align-items:center;padding:11px 0;cursor:pointer;font-size:15px}
+.check .x{flex:none;width:36px;height:36px;border:0;border-radius:10px;background:none;color:var(--mute);font-size:20px;line-height:1}
+.check .x.armed{background:var(--redbg);color:var(--red);font-size:13px;font-weight:600;width:auto;padding:0 10px}
+.addc{display:flex;gap:8px;margin-top:10px;padding-top:12px;border-top:1px solid var(--line)}
+.addc input{flex:1;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font-size:16px;min-height:44px}
+.addc button{min-height:44px;padding:0 16px}
+.check input[type=checkbox]{width:22px;height:22px;accent-color:var(--grn);flex:none}
 .check label.ok span{color:var(--mute);text-decoration:line-through}
 .prog{font-size:13px;color:var(--mute);margin:8px 0 6px}
 
@@ -247,8 +253,9 @@ const dec=s=>parseFloat(String(s).replace(',','.').replace(/\s/g,''));
 const dayName=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})};
 const until=m=>{if(m<=0)return 'maintenant';const h=Math.floor(m/60),r=m%60;return h?h+' h '+pad(r):r+' min'};
 const DEF_STRAT="MES (micro E-mini S&P 500), scalping en 1 min. Je regarde aussi le 5 min, le 30 min et le 4h.\nIndicateurs : MM20, VWAP, bandes de Bollinger, points pivots, clôture de la veille, POC, plus hauts et plus bas de la veille, de la nuit et de Londres.\nNiveaux pris sur les pivots, la clôture de la veille ou les bougies précédentes.\nRisque : 10 points max par trade en général, 15 au plus. Pas besoin de viser le max de points.\nPerte max par session : 100 à 150 $. Le compte ne doit pas passer sous 24 000 $.";
+const checks=()=>{const c=getDoc('settings','main')?.checks;return Array.isArray(c)?c:DEF_CHECKS};
 const DEF_SET={maxLoss:150,floor:24000,equity:24179.75,pt:5,strategy:DEF_STRAT};
-const CHECKS=[['cal','J\'ai regardé les annonces du jour'],['plan','Mon plan est écrit : zones, entrée, stop, objectif'],['stop','Mon stop fait 10 points maximum'],['loss','Je connais ma perte max du jour'],['news','Pas d\'entrée dans les 5 min avant une grosse annonce']];
+const DEF_CHECKS=[['cal','J\'ai regardé les annonces du jour'],['plan','Mon plan est écrit : zones, entrée, stop, objectif'],['stop','Mon stop fait 10 points maximum'],['loss','Je connais ma perte max du jour'],['news','Pas d\'entrée dans les 5 min avant une grosse annonce']];
 
 let store={docs:{},pending:{}},session=null,busySync=false,syncT=null,syncErr='',brief=null;
 let tab=['desk','coach','journal'].includes(new URLSearchParams(location.search).get('vue'))?new URLSearchParams(location.search).get('vue'):'desk';
@@ -342,7 +349,7 @@ function deskView(){
   const d=today(),all=evs(),td=all.filter(e=>e.date===d),wk=all.filter(e=>e.date>d),st=settings();
   const tr=tradesSorted().filter(t=>t.date===d),pnl=tr.reduce((a,t)=>a+tradeCalc(t).usd,0);
   const used=Math.max(0,-pnl),left=Math.max(0,st.maxLoss-used),pct=Math.min(100,used/st.maxLoss*100),buf=st.equity-st.floor;
-  const chk=(getDoc('days',d)||{}).check||{},nChk=CHECKS.filter(([k])=>chk[k]).length;
+  const chk=(getDoc('days',d)||{}).check||{},CH=checks(),nChk=CH.filter(([k])=>chk[k]).length;
   const n=nowMin();
   const evRow=e=>`<div class="ev${isBig(e)?' big':''}${e.date===d&&mins(e.time)<n-15?' past':''}"><div class="t">${esc(e.time)}</div><div><div class="n">${esc(e.title)}${isBig(e)?'<span class="lbl r">GROSSE ANNONCE</span>':'<span class="lbl a">À surveiller</span>'}</div><div class="d">${[e.forecast&&'Prévu : '+esc(e.forecast),e.previous&&'Précédent : '+esc(e.previous),e.actual&&'<b>Réel : '+esc(e.actual)+'</b>'].filter(Boolean).join(' · ')}${e.note?(e.forecast||e.previous||e.actual?'<br>':'')+esc(e.note):''}</div></div></div>`;
   const days=[...new Set(wk.map(e=>e.date))];
@@ -372,8 +379,9 @@ function deskView(){
       <span>Marge avant ${money(st.floor)}</span><b class="${buf<300?'down':''}">${money(buf)}</b></div>
       <p class="note">Mets le solde à jour quand il change sur Tradovate.</p>
     </div>
-    <h2>Avant de trader <small>${nChk}/${CHECKS.length}</small></h2>
-    <div class="card check" id="check">${CHECKS.map(([k,t])=>`<label class="${chk[k]?'ok':''}"><input type="checkbox" data-k="${k}" ${chk[k]?'checked':''}><span>${t}</span></label>`).join('')}</div>
+    <h2>Avant de trader <small>${nChk}/${CH.length}</small></h2>
+    <div class="card check" id="check">${CH.map(([k,t])=>`<div class="it"><label class="${chk[k]?'ok':''}"><input type="checkbox" data-k="${esc(k)}" ${chk[k]?'checked':''}><span>${esc(t)}</span></label><button class="x" data-rmc="${esc(k)}" aria-label="Supprimer : ${esc(t)}">×</button></div>`).join('')||'<p class="empty">Ta liste est vide. Ajoute tes règles ci-dessous.</p>'}
+      <form class="addc" id="addC"><input id="newC" placeholder="Ajouter une règle…" enterkeyhint="done" maxlength="120"><button class="btn soft">Ajouter</button></form></div>
   </div></div>`;
 }
 function drawBand(){
@@ -398,7 +406,10 @@ function bindDesk(){
   const st=settings();
   $('sMax').onchange=e=>{const v=dec(e.target.value);put('settings','main',{...st,maxLoss:v>0?v:150});render()};
   $('sEq').onchange=e=>{const v=dec(e.target.value);if(!isNaN(v))put('settings','main',{...st,equity:v});render()};
-  $('check').querySelectorAll('input').forEach(i=>i.onchange=()=>{const d=today(),cur=getDoc('days',d)||{};put('days',d,{...cur,check:{...(cur.check||{}),[i.dataset.k]:i.checked}});render()});
+  const saveChecks=list=>put('settings','main',{...settings(),checks:list});
+  $('check').querySelectorAll('[data-rmc]').forEach(b=>b.onclick=()=>{if(b.classList.contains('armed')){saveChecks(checks().filter(([k])=>k!==b.dataset.rmc));render()}else{b.classList.add('armed');b.textContent='Supprimer ?';setTimeout(()=>{if(b.isConnected){b.classList.remove('armed');b.textContent='×'}},3000)}});
+  $('addC').onsubmit=e=>{e.preventDefault();const t=$('newC').value.trim();if(!t)return;saveChecks([...checks(),['c'+Date.now().toString(36),t]]);render();const n=$('newC');if(n)n.focus()};
+  $('check').querySelectorAll('input[type=checkbox]').forEach(i=>i.onchange=()=>{const d=today(),cur=getDoc('days',d)||{};put('days',d,{...cur,check:{...(cur.check||{}),[i.dataset.k]:i.checked}});render()});
 }
 
 /* ---------- vue Coach ---------- */
