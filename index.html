@@ -74,7 +74,7 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
 /* bande de la journée */
 .fig{position:relative;height:178px}
 .fig svg{position:absolute;inset:0;width:100%;height:100%}
-.fig text{font:12.5px Inter,sans-serif;paint-order:stroke;stroke:var(--card);stroke-width:4px}
+.fig text{font:12.5px Inter,sans-serif}
 
 /* annonces */
 .ev{display:grid;grid-template-columns:64px minmax(0,1fr);gap:4px 12px;padding:12px 0;border-top:1px solid var(--line)}
@@ -381,15 +381,15 @@ function drawBand(){
   const W=box.clientWidth,H=box.clientHeight;if(!W)return;
   const L=10,R=10,T=30,B=26,x=h=>L+(W-L-R)*h/24,d=today(),n=new Date();
   let s='';
-  [[0,9,'Nuit','--sNuit'],[9,14,'Londres','--sLon'],[15.5,22,'Séance US','--sUs']].forEach(([a,b,t,c])=>{const g=3,x0=x(a)+(a>0?g:0),x1=x(b)-g,w=Math.max(0,x1-x0);s+=`<rect x="${x0}" y="${T}" width="${w}" height="${H-T-B}" rx="6" fill="var(${c}F)"/><rect x="${x0}" y="${T}" width="${w}" height="4" rx="2" fill="var(${c}B)"/><text x="${x0+7}" y="${T+20}" fill="var(${c}T)" font-weight="700">${t}</text>`});
+  [[0,9,'Nuit','Nuit','--sNuit'],[9,14,'Londres','LDN','--sLon'],[15.5,22,'Séance US','US','--sUs']].forEach(([a,b,t,sh,c])=>{const g=3,x0=x(a)+(a>0?g:0),x1=x(b)-g,w=Math.max(0,x1-x0),lab=w>=t.length*6.8+10?t:sh;s+=`<rect x="${x0}" y="${T}" width="${w}" height="${H-T-B}" rx="6" fill="var(${c}F)"/><rect x="${x0}" y="${T}" width="${w}" height="4" rx="2" fill="var(${c}B)"/><text x="${x0+w/2}" y="${T+21}" text-anchor="middle" fill="var(${c}T)" font-weight="700">${lab}</text>`});
   const step=W<520?6:3;
   for(let h=0;h<=24;h+=step)s+=`<text x="${x(h)}" y="${H-8}" text-anchor="${h===0?'start':h===24?'end':'middle'}" fill="var(--mute)">${h}h</text>`;
   const td=evs().filter(e=>e.date===d&&mins(e.time)!=null);
   td.forEach((e,i)=>{const X=x(mins(e.time)/60),c=isBig(e)?'var(--red)':'var(--amb)',y=T+40+(i%2)*32,anc=X>W*.68?'end':'start',dx=anc==='end'?-11:11;
     s+=`<line x1="${X}" y1="${T}" x2="${X}" y2="${H-B}" stroke="${c}" stroke-width="${isBig(e)?3:2}"/><circle cx="${X}" cy="${y}" r="${isBig(e)?7:5}" fill="${c}"/><text x="${X+dx}" y="${y+4}" text-anchor="${anc}" fill="${c}" font-weight="700">${esc(e.time)} ${esc(e.short||e.title)}</text>`});
-  if(!td.length)s+=`<text x="${W/2}" y="${(T+H-B)/2+24}" text-anchor="middle" fill="var(--mute)">Pas d'annonce importante aujourd'hui</text>`;
+  if(!td.length)s+=`<text x="${W/2}" y="${T+(H-T-B)/2+22}" text-anchor="middle" fill="var(--mute)" font-size="12">Pas d'annonce importante</text>`;
   const nx=x(n.getHours()+n.getMinutes()/60);
-  s+=`<line x1="${nx}" y1="${T-8}" x2="${nx}" y2="${H-B}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 3"/><text x="${nx}" y="${T-12}" text-anchor="${nx>W-50?'end':nx<50?'start':'middle'}" fill="var(--ink)" font-weight="700">${pad(n.getHours())}:${pad(n.getMinutes())}</text>`;
+  s+=`<line x1="${nx}" y1="${T-8}" x2="${nx}" y2="${T}" stroke="var(--ink)" stroke-width="2"/><line x1="${nx}" y1="${T+30}" x2="${nx}" y2="${H-B}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 3"/><text x="${nx}" y="${T-12}" text-anchor="${nx>W-50?'end':nx<50?'start':'middle'}" fill="var(--ink)" font-weight="700">${pad(n.getHours())}:${pad(n.getMinutes())}</text>`;
   box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Sessions et annonces de la journée">${s}</svg>`;
 }
 let ro=null;
