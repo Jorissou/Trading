@@ -19,7 +19,9 @@
 --red:light-dark(#e0263e,#ff5468);--redbg:light-dark(#fdeaed,#2b0f16);--redln:light-dark(#f6bcc4,#5a1a26);
 --grn:light-dark(#0b9467,#38d69f);--grnbg:light-dark(#e4f6ee,#0d2a20);
 --amb:light-dark(#b86e00,#ffb547);--ambbg:light-dark(#fff3de,#2a1f0c);
---sNuit:light-dark(#6d4bd8,#a48bff);--sLon:light-dark(#0a84b8,#4cc3f0);--sUs:light-dark(#0b9467,#38d69f);
+--sNuitF:light-dark(#eee9fd,#211c3b);--sNuitB:light-dark(#c3b4f3,#9d8ce6);--sNuitT:light-dark(#5c4aa6,#c9bdf7);
+--sLonF:light-dark(#e6edfd,#1a2340);--sLonB:light-dark(#a9bff2,#8aa6ea);--sLonT:light-dark(#3e5aa3,#bccdf6);
+--sUsF:light-dark(#e2f3f6,#152b33);--sUsB:light-dark(#9fd6df,#7cc4cf);--sUsT:light-dark(#22717c,#b3e3ea);
 --hero:#0b1020;--heroink:#eef1fb;--heromute:#9aa4c0;--heroline:#222b45}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -379,7 +381,7 @@ function drawBand(){
   const W=box.clientWidth,H=box.clientHeight;if(!W)return;
   const L=10,R=10,T=30,B=26,x=h=>L+(W-L-R)*h/24,d=today(),n=new Date();
   let s='';
-  [[0,9,'Nuit','--sNuit'],[9,14,'Londres','--sLon'],[15.5,22,'Séance US','--sUs']].forEach(([a,b,t,c])=>{const g=3,x0=x(a)+(a>0?g:0),x1=x(b)-g;s+=`<rect x="${x0}" y="${T}" width="${Math.max(0,x1-x0)}" height="${H-T-B}" rx="6" fill="var(${c})" fill-opacity=".16"/><rect x="${x0}" y="${T}" width="${Math.max(0,x1-x0)}" height="4" rx="2" fill="var(${c})"/><text x="${x0+7}" y="${T+20}" fill="var(${c})" font-weight="700">${t}</text>`});
+  [[0,9,'Nuit','--sNuit'],[9,14,'Londres','--sLon'],[15.5,22,'Séance US','--sUs']].forEach(([a,b,t,c])=>{const g=3,x0=x(a)+(a>0?g:0),x1=x(b)-g,w=Math.max(0,x1-x0);s+=`<rect x="${x0}" y="${T}" width="${w}" height="${H-T-B}" rx="6" fill="var(${c}F)"/><rect x="${x0}" y="${T}" width="${w}" height="4" rx="2" fill="var(${c}B)"/><text x="${x0+7}" y="${T+20}" fill="var(${c}T)" font-weight="700">${t}</text>`});
   const step=W<520?6:3;
   for(let h=0;h<=24;h+=step)s+=`<text x="${x(h)}" y="${H-8}" text-anchor="${h===0?'start':h===24?'end':'middle'}" fill="var(--mute)">${h}h</text>`;
   const td=evs().filter(e=>e.date===d&&mins(e.time)!=null);
