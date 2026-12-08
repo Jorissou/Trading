@@ -155,6 +155,20 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
 .bubble.me{background:var(--accbg)}
 .bubble.ai{background:var(--card);border:1px solid var(--line)}
 .bubble.ai b{color:var(--acc)}
+.say{display:inline-flex;align-items:center;gap:6px;margin-top:10px;border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:0 14px;min-height:38px;font-weight:600;font-size:14px;color:var(--ink);white-space:normal}
+.say svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.say.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.plans{margin-top:12px;display:grid;gap:12px}
+.plans figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.plans canvas{display:block;width:100%;height:auto;cursor:zoom-in}
+.plans figcaption{padding:10px 14px;font-size:13px;color:var(--mute);display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.plans figcaption b{color:var(--ink);font-size:14px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 12px}
+.legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:3px}
+.zoom{position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;padding:12px;overflow:auto}
+.zoom.on{display:flex}.zoom img{max-width:none;width:min(1600px,190vw);height:auto;border-radius:8px}
+.autoread{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);margin-left:auto}
+.autoread input{width:20px;height:20px;accent-color:var(--acc)}
 .ask{display:grid;grid-template-columns:minmax(0,1fr) max-content max-content;gap:8px;margin-top:12px}
 .mic{display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .mic svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -233,6 +247,7 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
   <div id="view"></div>
 </main>
 
+<div class="zoom" id="zoom" role="dialog" aria-label="Plan du coach en grand"><img id="zoomImg" alt="Plan du coach"></div>
 <div class="sheet" id="setS"><div class="in" role="dialog" aria-modal="true" aria-label="Réglages">
   <h3><span>Réglages</span><button class="link" id="setClose">Fermer</button></h3>
   <h4>Alertes sur ce téléphone ou ce PC</h4>
@@ -435,10 +450,10 @@ function coachView(){
       <input type="file" id="shotIn" accept="image/*" multiple hidden>
       <div class="thumbs" id="thumbs">${shots.map((s,i)=>`<div><img src="data:image/jpeg;base64,${s.data}" alt="Capture ${i+1}"><button data-rm="${i}" aria-label="Retirer">×</button></div>`).join('')}</div>
       <label class="f">Mon plan pour la session<textarea id="plan" placeholder="Ex. : acheter la zone 7345-7355 au retour sur le VWAP, stop sous le VWAP à 7338, objectif plus haut du jour 7379.">${esc(getDoc('drafts','plan')?.text||'')}</textarea></label>
-      <div class="row">${SR?'<button type="button" class="btn ghost mic" id="micPlan"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Dicter mon plan</span></button>':''}<button class="btn" id="askBtn" ${coachBusy?'disabled':''}>Analyser mon plan</button>${turns.length?'<button class="btn ghost" id="newBtn">Nouvelle analyse</button>':''}</div>
+      <div class="row">${TTS?`<label class="autoread" style="margin:0 0 4px;width:100%"><input type="checkbox" id="autoRead" ${autoRead()?'checked':''}> Lire l'analyse à voix haute dès qu'elle arrive</label>`:''}${SR?'<button type="button" class="btn ghost mic" id="micPlan"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Dicter mon plan</span></button>':''}<button class="btn" id="askBtn" ${coachBusy?'disabled':''}>Analyser mon plan</button>${turns.length?'<button class="btn ghost" id="newBtn">Nouvelle analyse</button>':''}</div>
     </div>
     <h2>Analyse</h2>
-    <div id="chat">${turns.length?turns.map((t,i)=>i===0?`<div class="bubble me">${esc(t.content)}${shots.length&&t.withShots?'\n📎 '+t.withShots+' capture(s)':''}</div>`:`<div class="bubble ${t.role==='user'?'me':'ai'}">${t.role==='user'?esc(t.content):fmtAi(t.content)}</div>`).join(''):'<p class="empty">Ajoute tes captures et ton plan : le coach te donne la tendance, les niveaux, ce qui tient et ce qui coince dans ton plan.</p>'}
+    <div id="chat">${turns.length?turns.map((t,i)=>i===0?`<div class="bubble me">${esc(t.content)}</div>`:(t.role==='user'?`<div class="bubble me">${esc(t.content)}</div>`:`<div class="bubble ai">${fmtAi(t.content)}${TTS?`<div><button class="say${sayingIdx===i?' on':''}" data-say="${i}">${SPK}<span>${sayingIdx===i?'Arrêter la lecture':'Écouter l\'analyse'}</span></button></div>`:''}</div>${(t.charts||[]).length?`<div class="plans">${t.charts.map((c,j)=>`<figure><canvas data-chart="${i}_${j}" aria-label="Capture annotée par le coach"></canvas><figcaption><b>Le plan du coach · capture ${esc(c.image||j+1)}</b><span class="legend"><span><i style="background:#ff4d63"></i>résistance / stop</span><span><i style="background:#22c55e"></i>support / objectif</span><span><i style="background:#3b82f6"></i>entrée</span><span><i style="background:#f59e0b"></i>scénario 2 h</span></span></figcaption></figure>`).join('')}</div>`:''}`)).join(''):'<p class="empty">Ajoute tes captures et ton plan : le coach te donne la tendance, les niveaux, ce qui tient et ce qui coince dans ton plan.</p>'}
       ${coachBusy?'<div class="wait"><div class="spin"></div>Le coach regarde tes graphiques…</div>':''}
       ${coachErr?'<p class="msg">'+esc(coachErr)+'</p>':''}</div>
     ${turns.length&&!coachBusy?'<div class="ask"><input id="q" placeholder="Une question sur l\'analyse ?" enterkeyhint="send">'+(SR?'<button type="button" class="btn ghost mic ico" id="micQ" aria-label="Dicter la question"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span hidden></span></button>':'')+'<button class="btn" id="qBtn">Envoyer</button></div>':''}
@@ -452,7 +467,7 @@ function system(){
   const st=settings(),d=today(),n=new Date();
   const up=evs().filter(e=>e.date>=d).slice(0,10).map(e=>`${e.date} ${e.time} ${e.title} (${isBig(e)?'GROSSE ANNONCE':'à surveiller'})${e.forecast?', prévu '+e.forecast:''}`).join('\n')||'aucune';
   const pnl=tradesSorted().filter(t=>t.date===d).reduce((a,t)=>a+tradeCalc(t).usd,0);
-  return `Tu es le coach de trading d'un scalpeur sur le MES. Tu es exigeant, franc et concret. Réponds en français, en phrases courtes, sans tableau, avec ces parties en gras : **Tendance** (court terme et long terme), **Niveaux importants**, **Ton plan : ce qui tient**, **Ton plan : ce qui coince**, **Zones d'entrée possibles** (avec le stop en points), **Attention** (annonces, horaires, risque). Si le plan est mauvais ou force un trade, dis-le clairement. Vérifie que chaque stop respecte ses règles. Si tu ne lis pas bien un prix sur une capture, dis-le au lieu d'inventer. Termine par une phrase courte rappelant que la décision lui revient.\n\nSa stratégie :\n${st.strategy}\n\nAnnonces à venir (heure de Paris) :\n${up}\n\nNous sommes le ${d}, il est ${pad(n.getHours())}:${pad(n.getMinutes())} à Paris. Résultat du jour : ${pnl.toFixed(2)} $ pour une perte max de session de ${st.maxLoss} $.`;
+  return `Tu es le coach de trading d'un scalpeur sur le MES. Tu es exigeant, franc et concret. Réponds en français, en phrases courtes, sans tableau, avec ces parties en gras : **Tendance** (court terme et long terme), **Niveaux importants**, **Ton plan : ce qui tient**, **Ton plan : ce qui coince**, **Zones d'entrée possibles** (avec le stop en points), **Attention** (annonces, horaires, risque). Si le plan est mauvais ou force un trade, dis-le clairement. Vérifie que chaque stop respecte ses règles. Si tu ne lis pas bien un prix sur une capture, dis-le au lieu d'inventer. Termine le texte par une phrase courte rappelant que la décision lui revient. Ses sessions durent environ 2 heures.\n\nSi des captures d'écran sont jointes à la conversation, ajoute après le texte un bloc de code JSON entre \`\`\`json et \`\`\` (et rien après) avec le plan que TU suivrais sur sa prochaine session de 2 heures, pour que l'appli le dessine sur ses captures :\n{"charts":[{"image":1,"axis":[{"price":7400,"y":0.12},{"price":7300,"y":0.86}],"lines":[{"price":7380,"kind":"resistance","label":"Plus haut du jour"}],"zones":[{"from":7340,"to":7350,"kind":"achat","label":"Zone d'achat"}],"path":[{"x":0.78,"price":7362},{"x":0.86,"price":7348},{"x":0.97,"price":7378}]}]}\nRègles du bloc : image = numéro de la capture (1 = la première). axis = deux graduations bien éloignées que tu lis sur l'échelle de prix à droite, avec leur position verticale y (0 = haut de l'image, 1 = bas) : c'est ce qui place les lignes, sois précis. kind des lignes : resistance, support, entree, stop ou objectif ; kind des zones : achat ou vente. path = ton scénario le plus probable pour les 2 prochaines heures, qui part de la dernière bougie (x = sa position horizontale de 0 à 1) et va vers la droite, 3 à 6 points. Au maximum 7 lignes et 3 zones par capture, labels de 3 mots maximum. Ne parle pas de ce bloc dans le texte.\n\nSa stratégie :\n${st.strategy}\n\nAnnonces à venir (heure de Paris) :\n${up}\n\nNous sommes le ${d}, il est ${pad(n.getHours())}:${pad(n.getMinutes())} à Paris. Résultat du jour : ${pnl.toFixed(2)} $ pour une perte max de session de ${st.maxLoss} $.`;
 }
 async function shrink(file){
   const url=URL.createObjectURL(file);
@@ -462,9 +477,41 @@ async function shrink(file){
     return {media_type:'image/jpeg',data:c.toDataURL('image/jpeg',.85).split(',')[1]}}
   finally{URL.revokeObjectURL(url)}
 }
+function parseCharts(t){
+  const m=[...t.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)].pop();let charts=[];
+  if(m){try{const o=JSON.parse(m[1]);if(Array.isArray(o.charts))charts=o.charts.filter(c=>c&&Array.isArray(c.axis)&&c.axis.length>=2).slice(0,5)}catch(e){}t=t.replace(m[0],'')}
+  return {text:t.trim(),charts};
+}
+const autoRead=()=>{try{return localStorage.getItem('trading-autoread')!=='0'}catch(e){return true}};
+let sayingIdx=-1;
+const SPK='<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
+function readTurn(i){
+  if(!TTS)return;
+  if(sayingIdx===i){speechSynthesis.cancel();sayingIdx=-1;render();return}
+  speechSynthesis.cancel();const t=turns[i];if(!t)return;
+  const txt=t.content.replace(/\*\*|#+\s*/g,'').replace(/\bpts\b/g,'points').replace(/→/g,' vers ').replace(/[•·]/g,',').replace(/\n+/g,'. ').replace(/\.\s*\./g,'.');
+  const parts=txt.match(/[^.!?]+[.!?]*/g)||[txt];sayingIdx=i;render();
+  parts.forEach((p,k)=>{const u=new SpeechSynthesisUtterance(sayNum(p.trim()));u.lang='fr-FR';const v=frVoice();if(v)u.voice=v;u.rate=1.04;if(k===parts.length-1)u.onend=()=>{if(sayingIdx===i){sayingIdx=-1;if(tab==='coach')render()}};speechSynthesis.speak(u)});
+}
+const KIND={resistance:'#ff4d63',stop:'#ff4d63',support:'#22c55e',objectif:'#22c55e',entree:'#3b82f6'};
+function drawPlan(cv,b64,c){
+  const img=new Image();img.onload=()=>{
+    const W=img.naturalWidth,H=img.naturalHeight;cv.width=W;cv.height=H;const g=cv.getContext('2d');g.drawImage(img,0,0);
+    const [a1,a2]=c.axis.map(p=>({p:+p.price,y:+p.y}));if(!(a1.p-a2.p))return;
+    const Y=pr=>(a1.y+(pr-a1.p)*(a2.y-a1.y)/(a2.p-a1.p))*H,u=Math.max(1,W/700),f=Math.round(12*u);
+    g.font=`700 ${f}px Inter,system-ui,sans-serif`;g.textBaseline='middle';
+    const tag=(x,y,txt,col,right)=>{const w=g.measureText(txt).width+f;const X=right?x-w:x;g.fillStyle=col;g.beginPath();g.roundRect?g.roundRect(X,y-f*.8,w,f*1.6,f*.4):g.rect(X,y-f*.8,w,f*1.6);g.fill();g.fillStyle='#fff';g.fillText(txt,X+f/2,y)};
+    (c.zones||[]).slice(0,3).forEach(z=>{const y1=Y(+z.from),y2=Y(+z.to);if(!isFinite(y1+y2))return;const col=z.kind==='vente'?'255,77,99':'34,197,94';g.fillStyle=`rgba(${col},.18)`;g.fillRect(0,Math.min(y1,y2),W,Math.abs(y2-y1)||2*u);g.strokeStyle=`rgba(${col},.7)`;g.lineWidth=u;g.setLineDash([]);g.strokeRect(0,Math.min(y1,y2),W,Math.abs(y2-y1)||2*u);if(z.label)tag(8*u,Math.min(y1,y2)+f,String(z.label).slice(0,24),`rgba(${col},.95)`)});
+    (c.lines||[]).slice(0,7).forEach(l=>{const y=Y(+l.price);if(!isFinite(y)||y<0||y>H)return;const col=KIND[l.kind]||'#a78bfa';g.strokeStyle=col;g.lineWidth=2*u;g.setLineDash(l.kind==='stop'||l.kind==='objectif'?[8*u,5*u]:[]);g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke();g.setLineDash([]);tag(W-90*u,y,(l.label?String(l.label).slice(0,24)+' ':'')+(+l.price).toFixed(2),col,true)});
+    const pts=(c.path||[]).map(p=>({x:+p.x*W,y:Y(+p.price)})).filter(p=>isFinite(p.x+p.y));
+    if(pts.length>1){g.strokeStyle='#f59e0b';g.lineWidth=3.5*u;g.lineJoin=g.lineCap='round';g.setLineDash([]);g.beginPath();pts.forEach((p,k)=>k?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.stroke();
+      const b=pts[pts.length-1],a=pts[pts.length-2],ang=Math.atan2(b.y-a.y,b.x-a.x),h=14*u;g.fillStyle='#f59e0b';g.beginPath();g.moveTo(b.x,b.y);g.lineTo(b.x-h*Math.cos(ang-.45),b.y-h*Math.sin(ang-.45));g.lineTo(b.x-h*Math.cos(ang+.45),b.y-h*Math.sin(ang+.45));g.closePath();g.fill();
+      g.beginPath();g.arc(pts[0].x,pts[0].y,5*u,0,7);g.fill();tag(Math.min(pts[0].x,W-140*u),Math.max(f*1.4,Math.min(...pts.map(p=>p.y))-f*1.6),'Scénario 2 h','#d97706')}
+  };img.src='data:image/jpeg;base64,'+b64;
+}
 async function runCoach(images){
   coachBusy=true;coachErr='';render();
-  try{const {text}=await fn('coach',{system:system(),messages:turns.map(({role,content})=>({role,content})),images});turns.push({role:'assistant',content:text||'(pas de réponse)'})}
+  try{const {text}=await fn('coach',{system:system(),messages:turns.map(({role,content})=>({role,content})),images});const pr=parseCharts(text||'');turns.push({role:'assistant',content:pr.text||'(pas de réponse)',charts:pr.charts});if(autoRead())setTimeout(()=>readTurn(turns.length-1),300)}
   catch(e){turns.pop();coachErr=/IA :|Clé/.test(e.message)?'Le coach ne répond pas : '+e.message:niceErr(e.message)}
   coachBusy=false;render();
   const c=$('chat');if(c)c.lastElementChild?.scrollIntoView({behavior:'smooth',block:'start'});
@@ -490,7 +537,10 @@ function bindCoach(){
   $('strat').oninput=e=>{clearTimeout(stratT);$('stratNote').textContent='…';const v=e.target.value;stratT=setTimeout(()=>{put('settings','main',{...settings(),strategy:v});const n=$('stratNote');if(n)n.textContent='Enregistrée.'},800)};
   $('askBtn').onclick=()=>{if(rec)rec.stop();const p=$('plan').value.trim();if(!p&&!shots.length){coachErr='Ajoute au moins une capture ou ton plan.';render();return}
     turns=[{role:'user',content:(p?'Mon plan : '+p:'Je n\'ai pas encore écrit de plan : analyse mes graphiques.')+(shots.length?'\n('+shots.length+' capture(s) jointe(s))':''),withShots:shots.length}];runCoach(shots)};
-  const nb=$('newBtn');if(nb)nb.onclick=()=>{turns=[];shots=[];coachErr='';render()};
+  const nb=$('newBtn');if(nb)nb.onclick=()=>{if(TTS)speechSynthesis.cancel();sayingIdx=-1;turns=[];shots=[];coachErr='';render()};
+  document.querySelectorAll('[data-say]').forEach(b=>b.onclick=()=>readTurn(+b.dataset.say));
+  const ar=$('autoRead');if(ar)ar.onchange=()=>{try{localStorage.setItem('trading-autoread',ar.checked?'1':'0')}catch(e){}};
+  document.querySelectorAll('[data-chart]').forEach(cv=>{const [i,j]=cv.dataset.chart.split('_').map(Number),c=turns[i]?.charts?.[j],sh=c&&shots[(+c.image||j+1)-1];if(!sh){cv.closest('figure').hidden=true;return}drawPlan(cv,sh.data,c);cv.onclick=()=>{$('zoomImg').src=cv.toDataURL('image/jpeg',.9);$('zoom').classList.add('on')}});
   const mp=$('micPlan');if(mp)mp.onclick=()=>dictate(mp,$('plan'),v=>put('drafts','plan',{text:v}));
   const mq=$('micQ');if(mq)mq.onclick=()=>dictate(mq,$('q'));
   const q=$('q'),qb=$('qBtn');
@@ -628,6 +678,7 @@ function paintTheme(){const t=getTheme();document.querySelectorAll('[data-theme-
 $('themeC').onclick=e=>{const b=e.target.closest('[data-theme-set]');if(!b)return;const t=b.dataset.themeSet;try{localStorage.setItem('trading-theme',t)}catch(x){}
   if(t==='auto')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=t;paintTheme();render()};
 $('gear').onclick=()=>{$('setS').classList.add('on');$('who').textContent='Connecté : '+(session?.user?.email||'');paintTheme();refreshNotif()};
+$('zoom').onclick=()=>$('zoom').classList.remove('on');
 $('setClose').onclick=()=>$('setS').classList.remove('on');
 $('setS').onclick=e=>{if(e.target.id==='setS')$('setS').classList.remove('on')};
 
