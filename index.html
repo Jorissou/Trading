@@ -356,7 +356,7 @@ function schedule(){if(!session)return;clearTimeout(syncT);syncT=setTimeout(sync
 /* ---------- calculs ---------- */
 const evs=()=>((brief&&brief.events)||[]).filter(e=>e&&e.date&&e.title).slice().sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
 const isBig=e=>(+e.stars||0)>=3;
-const tradeCalc=t=>{const sg=t.side==='short'?-1:1,pts=(t.exit-t.entry)*sg,risk=Math.abs(t.entry-t.stop),q=t.qty||1;return {pts,r:risk?pts/risk:0,usd:pts*q*settings().pt}};
+const tradeCalc=t=>{const sg=t.side==='short'?-1:1,pts=(t.exit-t.entry)*sg,hasStop=t.stop!=null&&t.stop!==''&&!isNaN(+t.stop),risk=hasStop?Math.abs(t.entry-t.stop):0,q=t.qty||1;return {pts,r:risk?pts/risk:null,usd:typeof t.pnl==='number'?t.pnl:pts*q*settings().pt}};
 const tradesSorted=()=>coll('trades').sort((a,b)=>(b.ts||0)-(a.ts||0));
 function nextBig(){const n=nowMin(),d=today();return evs().find(e=>isBig(e)&&(e.date>d||(e.date===d&&mins(e.time)>=n-10)))}
 
@@ -549,12 +549,19 @@ function bindCoach(){
 
 /* ---------- vue Journal ---------- */
 function journalView(){
-  const ts=tradesSorted(),c=ts.map(tradeCalc),n=ts.length,w=c.filter(x=>x.pts>0).length,tot=c.reduce((a,x)=>a+x.usd,0),avgR=n?c.reduce((a,x)=>a+x.r,0)/n:0;
-  return `<div class="stats"><div><span>Trades</span><b>${n}</b></div><div><span>Gagnants</span><b>${n?Math.round(w/n*100):0} %</b></div><div><span>R moyen</span><b class="${avgR>=0?'up':'down'}">${avgR.toFixed(2).replace('.',',')}</b></div><div><span>Total</span><b class="${tot>=0?'up':'down'}">${money(tot)}</b></div></div>
+  const ts=tradesSorted(),c=ts.map(tradeCalc),n=ts.length,w=c.filter(x=>x.pts>0).length,tot=c.reduce((a,x)=>a+x.usd,0),withR=c.filter(x=>x.r!=null),avgR=withR.length?withR.reduce((a,x)=>a+x.r,0)/withR.length:0;
+  return `<div class="stats"><div><span>Trades</span><b>${n}</b></div><div><span>Gagnants</span><b>${n?Math.round(w/n*100):0} %</b></div><div><span>R moyen</span><b class="${avgR>=0?'up':'down'}">${withR.length?avgR.toFixed(2).replace('.',','):'—'}</b></div><div><span>Total</span><b class="${tot>=0?'up':'down'}">${money(tot)}</b></div></div>
   <div class="cols" style="margin-top:20px"><div>
     <h2>Historique</h2>
-    <div class="card tight">${n?'<ul class="trades">'+ts.map(t=>{const k=tradeCalc(t);return `<li><div><div class="a">${t.side==='short'?'Vente':'Achat'} · ${esc(t.entry)} → ${esc(t.exit)}${t.qty>1?' · '+t.qty+' contrats':''}</div><div class="b">${esc(dayName(t.date))} · stop ${esc(t.stop)} · ${k.pts>=0?'+':''}${k.pts.toFixed(2).replace('.',',')} pts · ${k.r.toFixed(1).replace('.',',')} R</div></div><div class="p ${k.usd>=0?'up':'down'}">${money(k.usd)}</div><div class="x"><span class="b">${esc(t.note||'')}</span><button class="del" data-del="${esc(t.id)}">Supprimer</button></div></li>`}).join('')+'</ul>':'<p class="empty">Aucun trade pour l\'instant. Ajoute ton premier à droite.</p>'}</div>
+    <div class="card tight">${n?'<ul class="trades">'+ts.map(t=>{const k=tradeCalc(t);return `<li><div><div class="a">${t.side==='short'?'Vente':'Achat'} · ${esc(t.entry)} → ${esc(t.exit)}${t.qty>1?' · '+t.qty+' contrats':''}</div><div class="b">${esc(dayName(t.date))} ${t.src==='tradovate'?' · Tradovate':''} · ${t.stop!=null&&t.stop!==''?'stop '+esc(t.stop)+' · ':''}${k.pts>=0?'+':''}${k.pts.toFixed(2).replace('.',',')} pts${k.r!=null?' · '+k.r.toFixed(1).replace('.',',')+' R':''}${t.time?' · '+esc(t.time):''}</div></div><div class="p ${k.usd>=0?'up':'down'}">${money(k.usd)}</div><div class="x"><span class="b">${esc(t.note||'')}</span><button class="del" data-del="${esc(t.id)}">Supprimer</button></div></li>`}).join('')+'</ul>':'<p class="empty">Aucun trade pour l\'instant. Ajoute ton premier à droite.</p>'}</div>
   </div><div class="side first">
+    <h2>Importer de Tradovate</h2>
+    <div class="card">
+      <label class="drop" for="csvIn" style="margin-top:0"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg><b>Déposer le fichier Performance (CSV)</b><span style="font-size:13px">Tes trades s'ajoutent seuls, sans doublons</span></label>
+      <input type="file" id="csvIn" accept=".csv,text/csv" hidden>
+      <p class="msg${csvNote.ok?' ok':''}" id="csvMsg">${esc(csvNote.t)}</p>
+      <details class="note"><summary>Où trouver ce fichier dans Tradovate ?</summary>Dans Tradovate, ouvre le menu (les trois traits), puis <b>Rapports du compte</b> (Account Reports), onglet <b>Performance</b>. Choisis la date de ta session, puis clique sur <b>Télécharger</b> (Download) pour obtenir le fichier CSV. Dépose-le ici.</details>
+    </div>
     <h2>Nouveau trade</h2>
     <form class="card" id="tf">
       <div class="side2"><button type="button" class="l" aria-pressed="${tSide==='long'}" data-side="long">Achat</button><button type="button" class="s" aria-pressed="${tSide==='short'}" data-side="short">Vente</button></div>
@@ -566,7 +573,38 @@ function journalView(){
     </form>
   </div></div>`;
 }
+let csvNote={t:'',ok:true};
+function csvRows(text){
+  const rows=[];let row=[],cur='',q=false;
+  for(let i=0;i<text.length;i++){const c=text[i];
+    if(q){if(c==='"'){if(text[i+1]==='"'){cur+='"';i++}else q=false}else cur+=c}
+    else if(c==='"')q=true;else if(c===','){row.push(cur);cur=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cur);if(row.some(x=>x.trim()))rows.push(row);row=[];cur=''}else cur+=c}
+  row.push(cur);if(row.some(x=>x.trim()))rows.push(row);return rows;
+}
+const money2=v=>{let t=String(v||'').trim();const neg=/^\(.*\)$/.test(t)||/^-|\$\(|\(\$/.test(t);t=t.replace(/[^0-9.,]/g,'');if(/,\d{2}$/.test(t)&&!/\.\d/.test(t))t=t.replace(/\./g,'').replace(',','.');else t=t.replace(/,/g,'');const n=parseFloat(t);return isNaN(n)?NaN:(neg?-n:n)};
+const tvDate=v=>{const m=/(\d{1,2})\/(\d{1,2})\/(\d{4})[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?/i.exec(String(v||''));if(m){let h=+m[4];if(m[7]){if(/pm/i.test(m[7])&&h<12)h+=12;if(/am/i.test(m[7])&&h===12)h=0}return new Date(+m[3],+m[1]-1,+m[2],h,+m[5],+(m[6]||0))}const d=new Date(v);return isNaN(d)?null:d};
+function importTradovate(text){
+  const rows=csvRows(text);if(rows.length<2)throw new Error('Fichier vide.');
+  const H=rows[0].map(h=>h.trim().toLowerCase().replace(/[^a-z]/g,''));const col=(...ns)=>{for(const n of ns){const i=H.indexOf(n);if(i>=0)return i}return -1};
+  const iQ=col('qty','quantity'),iBP=col('buyprice'),iSP=col('sellprice'),iPL=col('pnl','pl','profitloss'),iBT=col('boughttimestamp','buytime','boughttime'),iST=col('soldtimestamp','selltime','soldtime'),iBF=col('buyfillid'),iSF=col('sellfillid'),iSy=col('symbol','contract');
+  if(iBP<0||iSP<0||iBT<0||iST<0)throw new Error('Ce n\'est pas le fichier « Performance » de Tradovate. Vérifie l\'onglet choisi.');
+  let added=0,dup=0;
+  for(const r of rows.slice(1)){
+    const bp=money2(r[iBP]),sp=money2(r[iSP]),bt=tvDate(r[iBT]),st=tvDate(r[iST]),qty=Math.abs(parseInt(r[iQ]))||1;
+    if(isNaN(bp)||isNaN(sp)||!bt||!st)continue;
+    const long=bt<=st,openT=long?bt:st,closeT=long?st:bt;
+    const fills=((r[iBF]||'').trim()&&(r[iSF]||'').trim())?(r[iBF]+'_'+r[iSF]).replace(/[^\w-]/g,''):'',id=fills?'tv_'+fills:('tv_'+closeT.getTime()+'_'+String(bp).replace('.','')+'_'+String(sp).replace('.',''));
+    if(getDoc('trades',id)){dup++;continue}
+    const pnl=iPL>=0?money2(r[iPL]):NaN;
+    put('trades',id,{side:long?'long':'short',entry:long?bp:sp,exit:long?sp:bp,stop:null,qty,pnl:isNaN(pnl)?undefined:pnl,date:ymd(closeT),time:pad(openT.getHours())+':'+pad(openT.getMinutes()),ts:closeT.getTime(),note:(iSy>=0?String(r[iSy]).trim():''),src:'tradovate'});added++;
+  }
+  return {added,dup};
+}
 function bindJournal(){
+  $('csvIn').onchange=async e=>{const f=e.target.files[0];if(!f)return;const m=$('csvMsg');
+    try{const {added,dup}=importTradovate(await f.text());csvNote={ok:true,t:added?added+' trade'+(added>1?'s importés':' importé')+(dup?', '+dup+' déjà présent'+(dup>1?'s':''):'')+'.':(dup?'Tous ces trades étaient déjà dans le journal.':'Aucun trade trouvé dans ce fichier.')}}
+    catch(x){csvNote={ok:false,t:x.message}}
+    render();setTimeout(()=>{csvNote={t:'',ok:true}},15000)};
   document.querySelectorAll('[data-side]').forEach(b=>b.onclick=()=>{tSide=b.dataset.side;document.querySelectorAll('[data-side]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.side===tSide));prev()});
   const prev=()=>{const t={side:tSide,entry:dec($('tE').value),stop:dec($('tS').value),exit:dec($('tX').value),qty:Math.max(1,parseInt($('tQ').value)||1)};
     if([t.entry,t.stop,t.exit].some(isNaN)){$('tP').textContent='Remplis l\'entrée, le stop et la sortie.';return}
