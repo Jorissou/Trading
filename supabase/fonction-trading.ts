@@ -47,6 +47,44 @@ async function coach(system: string, messages: Msg[], images: Img[]) {
   return (j.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
 }
 
+/* ---------- Chiffres publiés : Claude va chercher le résultat d'une annonce juste après sa sortie ---------- */
+async function lookupActual(e: Ev, date: string) {
+  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!key) return null;
+  const prompt = `Annonce économique américaine publiée aujourd'hui (${date}) à ${e.time} heure de Paris : « ${e.title} »${e.forecast ? ", prévision : " + e.forecast : ""}${e.previous ? ", précédent : " + e.previous : ""}.
+Cherche sur le web le chiffre réellement publié (ou la décision réellement annoncée). Réponds UNIQUEMENT avec un objet JSON sur une ligne :
+{"published": true ou false, "actual": "<le chiffre ou la décision, court, en français, ex. 3,8 % sur un an>", "comment": "<une phrase courte en français : au-dessus, en dessous ou conforme à la prévision, et l'effet probable sur le S&P 500>"}
+Si tu ne trouves pas de source fiable qui donne le chiffre publié aujourd'hui, réponds {"published": false}. N'invente jamais de chiffre.`;
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: MODEL, max_tokens: 800, tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }], messages: [{ role: "user", content: prompt }] }),
+  });
+  if (!r.ok) return null;
+  const j = await r.json();
+  const text = (j.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try { const o = JSON.parse(m[0]); return o && o.published && o.actual ? { actual: String(o.actual).slice(0, 120), comment: String(o.comment || "").slice(0, 300) } : null; } catch { return null; }
+}
+async function fillActuals(now: { min: number; date: string }) {
+  const r = await sql`select data from public.trading_brief where id = 'current'`;
+  const data = r[0]?.data;
+  if (!data?.events) return [] as Ev[];
+  const fresh: Ev[] = [];
+  let changed = false;
+  for (const e of data.events as Ev[]) {
+    if (!e || e.date !== now.date || e.actual || !/^\d\d:\d\d$/.test(String(e.time))) continue;
+    const since = now.min - minutes(e.time);
+    if (since < 2 || since > 60 || (e.tries || 0) >= 6) continue;
+    e.tries = (e.tries || 0) + 1; changed = true;
+    const got = await lookupActual(e, now.date).catch(() => null);
+    if (got) { e.actual = got.actual; e.comment = got.comment; fresh.push(e); }
+  }
+  if (changed) await sql`update public.trading_brief set data = ${sql.json(data)}, updated_at = now() where id = 'current'`;
+  return fresh;
+}
+
 /* ---------- Notifications ---------- */
 type Cfg = { public_key: string; private_key: string; cron_token: string };
 async function config(): Promise<Cfg> {
@@ -67,7 +105,7 @@ function parisNow() {
   return { min: Number(g("hour")) * 60 + Number(g("minute")), date: g("year") + "-" + g("month") + "-" + g("day"), wd: g("weekday") };
 }
 const minutes = (hhmm: string) => Number(String(hhmm).slice(0, 2)) * 60 + Number(String(hhmm).slice(3, 5));
-type Ev = { date: string; time: string; title: string; short?: string; stars: number; forecast?: string };
+type Ev = { date: string; time: string; title: string; short?: string; stars: number; forecast?: string; previous?: string; actual?: string; comment?: string; tries?: number };
 async function events(): Promise<Ev[]> {
   const r = await sql`select data from public.trading_brief where id = 'current'`;
   return ((r[0]?.data?.events || []) as Ev[]).filter((e) => e && e.date && /^\d\d:\d\d$/.test(String(e.time)));
@@ -99,7 +137,9 @@ Deno.serve(async (req) => {
     if (action === "cron" && req.method === "POST") {
       const cfg = await config();
       if (req.headers.get("x-cron-token") !== cfg.cron_token) return json({ error: "interdit" }, 403);
-      const now = parisNow(), evs = await events();
+      const now = parisNow();
+      const published = await fillActuals(now).catch(() => [] as Ev[]);
+      const evs = await events();
       const subs = (await sql`select endpoint, user_id::text as user_id, sub, lead_min, morning_at, morning_on, last_morning::text as last_morning, sent from public.trading_push_subs`) as unknown as Sub[];
       const weekday = !["Sat", "Sun"].includes(now.wd);
       let sent = 0;
@@ -120,6 +160,10 @@ Deno.serve(async (req) => {
           await sql`update public.trading_push_subs set sent = ${sql.json([...done].slice(-40))} where endpoint = ${s.endpoint}`;
           const body = (left <= 1 ? "Maintenant" : "Dans " + left + " min") + " : " + e.title + (e.forecast ? " (prévu " + e.forecast + ")" : "") + ". Attention à la volatilité.";
           if (await send(cfg, s, { title: "🔴 Grosse annonce à " + e.time, body, tag: "trading-" + k })) sent++;
+        }
+        for (const e of published.filter(big)) {
+          const body = (e.actual || "") + (e.forecast ? " (prévu " + e.forecast + ")" : "") + (e.comment ? ". " + e.comment : "");
+          if (await send(cfg, s, { title: "📢 Publié : " + (e.short || e.title), body, tag: "trading-pub-" + e.time })) sent++;
         }
       }
       return json({ sent, subscriptions: subs.length });

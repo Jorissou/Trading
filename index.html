@@ -53,6 +53,12 @@ h1{margin:0;font-size:24px;font-weight:600;line-height:1.1}
 .alert .cd{margin-left:auto;font:600 22px "Space Grotesk",sans-serif;white-space:nowrap;color:#ff7a8b}
 .alert.calm .cd{color:var(--heroink);font-size:15px}
 .alert.now{background:#e0263e;border-color:#ff5468}.alert.now span,.alert.now .cd{color:#fff}
+.voice{display:flex;align-items:center;gap:10px;margin-top:10px;padding:8px 8px 8px 14px;border-radius:14px;border:1px solid var(--heroline);font-size:14px;color:var(--heromute)}
+.voice svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.voice p{margin:0;flex:1}.voice b{color:var(--heroink)}
+.voice button{border:0;border-radius:10px;min-height:40px;padding:0 14px;font-weight:600;background:#1c2540;color:var(--heroink);white-space:nowrap}
+.voice button.go{background:#38d69f;color:#062217}
+.voice.on{border-color:#2d6b57;color:#9fe6c9}.voice.on svg{color:#38d69f}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,77,99,.6)}70%{box-shadow:0 0 0 10px rgba(255,77,99,0)}100%{box-shadow:0 0 0 0 rgba(255,77,99,0)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .tabs{display:flex;gap:6px;margin-top:14px}
@@ -204,6 +210,7 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
     <button class="gear" id="gear" aria-label="Réglages" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </div>
   <div id="alert"></div>
+  <div id="voice"></div>
   <nav class="tabs" id="tabs" hidden>
     <button data-tab="desk" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Desk</button>
     <button data-tab="coach"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Coach</button>
@@ -356,7 +363,7 @@ function deskView(){
   const used=Math.max(0,-pnl),left=Math.max(0,st.maxLoss-used),pct=Math.min(100,used/st.maxLoss*100),buf=st.equity-st.floor;
   const chk=(getDoc('days',d)||{}).check||{},CH=checks(),nChk=CH.filter(([k])=>chk[k]).length;
   const n=nowMin();
-  const evRow=e=>`<div class="ev${isBig(e)?' big':''}${e.date===d&&mins(e.time)<n-15?' past':''}"><div class="t">${esc(e.time)}</div><div><div class="n">${esc(e.title)}${isBig(e)?'<span class="lbl r">GROSSE ANNONCE</span>':'<span class="lbl a">À surveiller</span>'}</div><div class="d">${[e.forecast&&'Prévu : '+esc(e.forecast),e.previous&&'Précédent : '+esc(e.previous),e.actual&&'<b>Réel : '+esc(e.actual)+'</b>'].filter(Boolean).join(' · ')}${e.note?(e.forecast||e.previous||e.actual?'<br>':'')+esc(e.note):''}</div></div></div>`;
+  const evRow=e=>`<div class="ev${isBig(e)?' big':''}${e.date===d&&mins(e.time)<n-15?' past':''}"><div class="t">${esc(e.time)}</div><div><div class="n">${esc(e.title)}${isBig(e)?'<span class="lbl r">GROSSE ANNONCE</span>':'<span class="lbl a">À surveiller</span>'}</div><div class="d">${[e.forecast&&'Prévu : '+esc(e.forecast),e.previous&&'Précédent : '+esc(e.previous),e.actual&&'<b>Réel : '+esc(e.actual)+'</b>'].filter(Boolean).join(' · ')}${e.comment?'<br><b>'+esc(e.comment)+'</b>':''}${e.note?(e.forecast||e.previous||e.actual?'<br>':'')+esc(e.note):''}</div></div></div>`;
   const days=[...new Set(wk.map(e=>e.date))];
   const at=brief&&(brief._at||brief.updatedAt)?new Date(brief._at||brief.updatedAt):null;
   return `<div class="cols"><div>
@@ -521,13 +528,63 @@ function bindJournal(){
   document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(b.classList.contains('armed')){drop('trades',b.dataset.del);render()}else{b.classList.add('armed');b.textContent='Confirmer';setTimeout(()=>{b.classList.remove('armed');b.textContent='Supprimer'},3000)}});
 }
 
+/* ---------- voix de session : elle annonce les grosses annonces et leurs chiffres ---------- */
+const TTS='speechSynthesis' in window;
+let voiceOn=false,voiceT=null,wake=null,lastBriefAt='';
+const SPOKEN_KEY='trading-spoken';
+const spokenSet=()=>{try{const o=JSON.parse(localStorage.getItem(SPOKEN_KEY)||'{}');return o.d===today()?new Set(o.k||[]):new Set()}catch(e){return new Set()}};
+const markSpoken=k=>{const st=spokenSet();st.add(k);try{localStorage.setItem(SPOKEN_KEY,JSON.stringify({d:today(),k:[...st]}))}catch(e){}};
+const wasOn=()=>{try{return localStorage.getItem('trading-voice')==='1'}catch(e){return false}};
+function frVoice(){const vs=speechSynthesis.getVoices().filter(v=>/^fr/i.test(v.lang));return vs.find(v=>/google|denise|henri|audrey|thomas|amelie|natural/i.test(v.name))||vs[0]||null}
+const sayNum=t=>String(t||'').replace(/(\d)\.(\d)/g,'$1,$2');
+function speak(text){if(!TTS)return;const u=new SpeechSynthesisUtterance(sayNum(text));u.lang='fr-FR';const v=frVoice();if(v)u.voice=v;u.rate=1.02;speechSynthesis.speak(u)}
+function voiceTick(){
+  if(!voiceOn)return;
+  const d=today(),n=nowMin(),said=spokenSet();
+  for(const e of evs().filter(x=>x.date===d)){
+    const t=mins(e.time);if(t==null)continue;const left=t-n,name=e.title,k=e.time+'_'+(e.short||e.title);
+    if(e.actual){if(!said.has(k+'_pub')){markSpoken(k+'_pub');speak(`${name}, publié : ${e.actual}.${e.forecast?' Prévu : '+e.forecast+'.':''}${e.comment?' '+e.comment:''}`)}continue}
+    if(isBig(e)){
+      for(const m of [15,5,1])if(left<=m&&left>m-5&&left>0&&!said.has(k+'_'+m)){[15,5,1].filter(x=>x>=m).forEach(x=>markSpoken(k+'_'+x));speak(`Attention, grosse annonce dans ${left} minute${left>1?'s':''} : ${name}.${e.forecast?' Prévu : '+e.forecast+'.':''}`);break}
+      if(left<=0&&left>-3&&!said.has(k+'_0')){markSpoken(k+'_0');speak(`C'est l'heure : ${name}. Prudence, ça peut bouger fort.`)}
+    }else if(left<=5&&left>0&&!said.has(k+'_5')){markSpoken(k+'_5');speak(`Dans ${left} minute${left>1?'s':''} : ${name}.`)}
+  }
+}
+async function refreshBrief(){
+  if(!session)return;
+  try{const b=await (await api('trading_brief?select=data,updated_at&id=eq.current')).json();
+    if(b[0]&&b[0].updated_at!==lastBriefAt){lastBriefAt=b[0].updated_at;brief={...b[0].data,_at:b[0].updated_at};try{localStorage.setItem(BRIEF_KEY,JSON.stringify(brief))}catch(e){}
+      renderAlert();if(tab==='desk'&&!document.activeElement?.matches('input,textarea,select'))render()}}catch(e){}
+  voiceTick();
+}
+async function keepAwake(){try{if('wakeLock' in navigator&&!wake){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>{wake=null})}}catch(e){}}
+function setVoice(on){
+  voiceOn=on;try{localStorage.setItem('trading-voice',on?'1':'0')}catch(e){}
+  clearInterval(voiceT);
+  if(on){speechSynthesis.cancel();const nx=nextBig();speak('Voix de session activée.'+(nx&&nx.date===today()?' Prochaine grosse annonce à '+nx.time.replace(':',' heures ')+' : '+nx.title+'.':' Pas de grosse annonce prévue pour le reste de la journée.'));
+    // les annonces passées avant l'activation ne sont pas relues
+    const d=today(),n=nowMin();evs().filter(e=>e.date===d&&mins(e.time)!=null&&mins(e.time)<n-2).forEach(e=>{const k=e.time+'_'+(e.short||e.title);[15,5,1,0].forEach(m=>markSpoken(k+'_'+m));if(mins(e.time)<n-30)markSpoken(k+'_pub')});
+    keepAwake();voiceT=setInterval(refreshBrief,20000);refreshBrief()}
+  else{speechSynthesis.cancel();if(wake){wake.release().catch(()=>{});wake=null}}
+  renderVoice();
+}
+function renderVoice(){
+  const el=$('voice');if(!session||!TTS){el.innerHTML='';return}
+  const ico='<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
+  el.innerHTML=voiceOn?`<div class="voice on">${ico}<p><b>Voix de session activée</b> · garde l'appli ouverte</p><button id="vOff">Couper</button></div>`
+    :`<div class="voice">${ico}<p>${wasOn()?'<b>Relance la voix</b> pour cette session':'<b>Voix de session</b> : elle te dit les grosses annonces et leurs chiffres'}</p><button class="go" id="vOn">Activer</button></div>`;
+  const a=$('vOn'),b=$('vOff');if(a)a.onclick=()=>setVoice(true);if(b)b.onclick=()=>setVoice(false);
+}
+if(TTS){speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=()=>{}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&voiceOn)keepAwake()});
+
 /* ---------- rendu ---------- */
 function render(){
   const d=new Date();$('date').textContent=d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})+' · MES';
   const logged=!!session&&cfgOk();
   $('login').hidden=logged;$('tabs').hidden=!logged;$('gear').hidden=!logged;$('spacer').hidden=logged;
   if(!cfgOk()){$('lMsg').textContent='Réglages de connexion manquants (config.js).'}
-  renderAlert();
+  renderAlert();renderVoice();
   document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));
   if(!logged){$('view').innerHTML='';return}
   $('view').innerHTML=tab==='coach'?coachView():tab==='journal'?journalView():deskView();
