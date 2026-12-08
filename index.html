@@ -167,6 +167,15 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
 .legend i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:5px;vertical-align:3px}
 .zoom{position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.85);display:none;align-items:center;justify-content:center;padding:12px;overflow:auto}
 .zoom.on{display:flex}.zoom img{max-width:none;width:min(1600px,190vw);height:auto;border-radius:8px}
+.sess p{margin:0}
+.sess .big2{font:600 26px "Space Grotesk",sans-serif;margin:2px 0}
+.sess select{padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:16px;min-height:44px}
+.sess.run{border-color:var(--grn);background:linear-gradient(var(--grnbg),var(--card) 70%)}
+.recdot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--red);margin-right:8px;animation:pulse 1.8s infinite}
+.caps{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.caps figure{margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card)}
+.caps img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;cursor:zoom-in;background:var(--line)}
+.caps figcaption{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 10px;font-size:13px;color:var(--mute)}
 .autoread{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);margin-left:auto}
 .autoread input{width:20px;height:20px;accent-color:var(--acc)}
 .ask{display:grid;grid-template-columns:minmax(0,1fr) max-content max-content;gap:8px;margin-top:12px}
@@ -393,6 +402,8 @@ function deskView(){
     <p class="note">${at?'Calendrier mis à jour le '+esc(at.toLocaleDateString('fr-FR',{day:'numeric',month:'long'}))+' à '+pad(at.getHours())+':'+pad(at.getMinutes())+(brief.source?' · '+esc(brief.source):'')+'. ':''}Il se met à jour chaque matin de semaine vers 7h40. Pour les annonces en direct : <a href="https://www.financialjuice.com/Futures/SP" target="_blank" rel="noopener">FinancialJuice</a>.</p>
     ${syncErr?'<p class="msg">'+esc(syncErr)+'</p>':''}
   </div><div class="side">
+    <h2>Ma session</h2>
+    <div class="card sess${capSess.stream?' run':''}" id="sessCard">${sessHtml()}</div>
     <h2>Risque du jour</h2>
     <div class="card risk">
       <div class="mute" style="font-size:14px">Il te reste avant ta perte max</div>
@@ -428,7 +439,67 @@ function drawBand(){
   box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Sessions et annonces de la journée">${s}</svg>`;
 }
 let ro=null;
+/* ---------- session : capture d'écran automatique à la fin ---------- */
+const CAN_CAP=!!(navigator.mediaDevices&&navigator.mediaDevices.getDisplayMedia);
+const BUCKET='trading-captures';
+let capSess={stream:null,video:null,end:0,timer:null},capMsg='',caps=null,capUrls={};
+const hm=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes())};
+function sessHtml(){
+  const len=+(settings().sessionMin||120);
+  if(capSess.stream){const left=Math.max(0,Math.round((capSess.end-Date.now())/60000));
+    return `<p><span class="recdot"></span><b>Session en cours</b> · fin à ${hm(capSess.end)}</p><div class="big2" id="sessLeft">reste ${until(left)}</div><p class="note" style="margin-top:2px">À la fin, l'appli prend une capture de ton écran et l'enregistre dans le Journal.</p><div class="row"><button class="btn soft" id="capNow">Capture maintenant</button><button class="btn" id="sessEnd">Terminer la session</button></div><p class="msg ok" id="capMsg">${esc(capMsg)}</p>`}
+  if(CAN_CAP)return `<p>Lance ta session : à la fin, l'appli fait une <b>capture de ton écran Tradovate</b> et l'enregistre toute seule.</p><div class="row"><select id="sessLen" aria-label="Durée de la session">${[60,90,120,150,180].map(m=>`<option value="${m}" ${m===len?'selected':''}>${until(m)}</option>`).join('')}</select><button class="btn" id="sessGo">Démarrer ma session</button></div><p class="note">Ton navigateur te demandera quelle fenêtre partager : choisis Tradovate.</p><p class="msg ok" id="capMsg">${esc(capMsg)}</p>`;
+  return `<p>Sur téléphone, prends une capture d'écran normale de Tradovate, puis ajoute-la ici. Sur ton PC, la capture se fait toute seule à la fin de ta session.</p><div class="row"><label class="btn soft" for="capFile" style="display:inline-flex;align-items:center">Ajouter une capture</label><input type="file" id="capFile" accept="image/*" hidden></div><p class="msg ok" id="capMsg">${esc(capMsg)}</p>`;
+}
+async function storage(path,opt){await fresh();const r=await fetch(CFG.url+'/storage/v1/'+path,{...opt,headers:{apikey:CFG.anonKey,Authorization:'Bearer '+session.access_token,...(opt&&opt.headers||{})}});if(!r.ok)throw new Error('Stockage '+r.status+' : '+(await r.text()).slice(0,120));return r}
+async function saveCapture(blob,label){
+  const d=new Date(),name=ymd(d)+'_'+pad(d.getHours())+'-'+pad(d.getMinutes())+'-'+pad(d.getSeconds())+'.jpg';
+  await storage('object/'+BUCKET+'/'+session.user.id+'/'+name,{method:'POST',headers:{'Content-Type':'image/jpeg'},body:blob});
+  caps=null;capMsg=(label||'Capture enregistrée')+' à '+hm(d)+'. Tu la retrouves dans le Journal.';
+}
+const toJpeg=(src,w,h)=>new Promise(ok=>{const sc=Math.min(1,1920/w),c=document.createElement('canvas');c.width=Math.round(w*sc);c.height=Math.round(h*sc);c.getContext('2d').drawImage(src,0,0,c.width,c.height);c.toBlob(ok,'image/jpeg',.88)});
+async function grab(label){
+  const tr=capSess.stream&&capSess.stream.getVideoTracks()[0];if(!tr||tr.readyState!=='live')throw new Error('Le partage d\'écran n\'est plus actif.');
+  if('ImageCapture' in window){try{const bm=await new ImageCapture(tr).grabFrame();await saveCapture(await toJpeg(bm,bm.width,bm.height),label);return}catch(e){}}
+  const v=capSess.video;if(!v||!v.videoWidth)throw new Error('Impossible de lire l\'écran partagé.');
+  await saveCapture(await toJpeg(v,v.videoWidth,v.videoHeight),label);
+}
+function stopSess(){clearInterval(capSess.timer);if(capSess.stream)capSess.stream.getTracks().forEach(t=>t.stop());capSess={stream:null,video:null,end:0,timer:null}}
+async function endSess(auto){
+  try{await grab(auto?'Session terminée : capture enregistrée':'Capture de fin de session enregistrée');if(voiceOn||auto)speak('Session terminée. Ta capture d\'écran est enregistrée.')}
+  catch(e){capMsg=niceErr(e.message)}
+  stopSess();render();
+}
+async function startSess(){
+  const len=+$('sessLen').value||120;put('settings','main',{...settings(),sessionMin:len});capMsg='';
+  try{const st=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:1},audio:false});
+    const v=document.createElement('video');v.muted=true;v.playsInline=true;v.srcObject=st;await v.play();
+    capSess={stream:st,video:v,end:Date.now()+len*60000,timer:null};
+    st.getVideoTracks()[0].addEventListener('ended',()=>{if(capSess.stream===st){capMsg='Le partage d\'écran a été arrêté : la capture de fin ne pourra pas se faire.';stopSess();render()}});
+    capSess.timer=setInterval(()=>{if(Date.now()>=capSess.end){endSess(true);return}const el=$('sessLeft');if(el)el.textContent='reste '+until(Math.max(0,Math.round((capSess.end-Date.now())/60000)))},15000);
+    if(voiceOn)speak('Session lancée pour '+until(len).replace(' h ',' heure ')+'. Bonne session.');
+  }catch(e){capMsg=e&&e.name==='NotAllowedError'?'Partage d\'écran refusé : la session n\'a pas démarré.':'Impossible de lancer la capture d\'écran.'}
+  render();
+}
+function bindSess(){
+  const g=$('sessGo');if(g)g.onclick=startSess;
+  const n=$('capNow');if(n)n.onclick=async()=>{try{await grab('Capture enregistrée')}catch(e){capMsg=niceErr(e.message)}render()};
+  const e=$('sessEnd');if(e)e.onclick=()=>endSess(false);
+  const f=$('capFile');if(f)f.onchange=async ev=>{const file=ev.target.files[0];if(!file)return;capMsg='Envoi…';render();
+    try{const url=URL.createObjectURL(file),img=await new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ko;i.src=url});await saveCapture(await toJpeg(img,img.naturalWidth,img.naturalHeight));URL.revokeObjectURL(url)}catch(x){capMsg=niceErr(x.message)}render()};
+}
+async function loadCaps(){
+  try{const r=await storage('object/list/'+BUCKET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefix:session.user.id+'/',limit:60,sortBy:{column:'name',order:'desc'}})});
+    caps=(await r.json()).filter(o=>o.name&&/\.jpe?g$|\.png$|\.webp$/i.test(o.name)).map(o=>o.name)}catch(e){caps=[]}
+  if(tab==='journal')render();
+}
+async function capImg(name,img){
+  if(capUrls[name]){img.src=capUrls[name];return}
+  try{const r=await storage('object/authenticated/'+BUCKET+'/'+session.user.id+'/'+name);capUrls[name]=URL.createObjectURL(await r.blob());img.src=capUrls[name]}catch(e){}
+}
+const capLabel=n=>{const m=/^(\d{4}-\d\d-\d\d)_(\d\d)-(\d\d)/.exec(n);return m?dayName(m[1]).replace(/^\w+ /,'')+' · '+m[2]+':'+m[3]:n};
 function bindDesk(){
+  bindSess();
   if(ro)ro.disconnect();const b=$('band');if(b){ro=new ResizeObserver(drawBand);ro.observe(b)}
   const st=settings();
   $('sMax').onchange=e=>{const v=dec(e.target.value);put('settings','main',{...st,maxLoss:v>0?v:150});render()};
@@ -552,6 +623,8 @@ function journalView(){
   const ts=tradesSorted(),c=ts.map(tradeCalc),n=ts.length,w=c.filter(x=>x.pts>0).length,tot=c.reduce((a,x)=>a+x.usd,0),withR=c.filter(x=>x.r!=null),avgR=withR.length?withR.reduce((a,x)=>a+x.r,0)/withR.length:0;
   return `<div class="stats"><div><span>Trades</span><b>${n}</b></div><div><span>Gagnants</span><b>${n?Math.round(w/n*100):0} %</b></div><div><span>R moyen</span><b class="${avgR>=0?'up':'down'}">${withR.length?avgR.toFixed(2).replace('.',','):'—'}</b></div><div><span>Total</span><b class="${tot>=0?'up':'down'}">${money(tot)}</b></div></div>
   <div class="cols" style="margin-top:20px"><div>
+    <h2>Captures de session <small>${caps?caps.length:''}</small></h2>
+    <div class="card" style="margin-bottom:6px">${caps===null?'<p class="empty">Chargement…</p>':caps.length?`<div class="caps">${caps.map(n=>`<figure><img data-cap="${esc(n)}" alt="Capture du ${esc(capLabel(n))}"><figcaption><span>${esc(capLabel(n))}</span><button class="del" data-capdel="${esc(n)}">Supprimer</button></figcaption></figure>`).join('')}</div>`:'<p class="empty">Aucune capture pour l\'instant. Lance ta session depuis l\'onglet Desk : la capture de fin s\'enregistre ici.</p>'}</div>
     <h2>Historique</h2>
     <div class="card tight">${n?'<ul class="trades">'+ts.map(t=>{const k=tradeCalc(t);return `<li><div><div class="a">${t.side==='short'?'Vente':'Achat'} · ${esc(t.entry)} → ${esc(t.exit)}${t.qty>1?' · '+t.qty+' contrats':''}</div><div class="b">${esc(dayName(t.date))} ${t.src==='tradovate'?' · Tradovate':''} · ${t.stop!=null&&t.stop!==''?'stop '+esc(t.stop)+' · ':''}${k.pts>=0?'+':''}${k.pts.toFixed(2).replace('.',',')} pts${k.r!=null?' · '+k.r.toFixed(1).replace('.',',')+' R':''}${t.time?' · '+esc(t.time):''}</div></div><div class="p ${k.usd>=0?'up':'down'}">${money(k.usd)}</div><div class="x"><span class="b">${esc(t.note||'')}</span><button class="del" data-del="${esc(t.id)}">Supprimer</button></div></li>`}).join('')+'</ul>':'<p class="empty">Aucun trade pour l\'instant. Ajoute ton premier à droite.</p>'}</div>
   </div><div class="side first">
@@ -601,6 +674,10 @@ function importTradovate(text){
   return {added,dup};
 }
 function bindJournal(){
+  if(caps===null)loadCaps();
+  document.querySelectorAll('[data-cap]').forEach(im=>{capImg(im.dataset.cap,im);im.onclick=()=>{if(im.src){$('zoomImg').src=im.src;$('zoom').classList.add('on')}}});
+  document.querySelectorAll('[data-capdel]').forEach(b=>b.onclick=async()=>{if(!b.classList.contains('armed')){b.classList.add('armed');b.textContent='Confirmer';setTimeout(()=>{if(b.isConnected){b.classList.remove('armed');b.textContent='Supprimer'}},3000);return}
+    try{await storage('object/'+BUCKET+'/'+session.user.id+'/'+b.dataset.capdel,{method:'DELETE'});caps=caps.filter(n=>n!==b.dataset.capdel)}catch(e){}render()});
   $('csvIn').onchange=async e=>{const f=e.target.files[0];if(!f)return;const m=$('csvMsg');
     try{const {added,dup}=importTradovate(await f.text());csvNote={ok:true,t:added?added+' trade'+(added>1?'s importés':' importé')+(dup?', '+dup+' déjà présent'+(dup>1?'s':''):'')+'.':(dup?'Tous ces trades étaient déjà dans le journal.':'Aucun trade trouvé dans ce fichier.')}}
     catch(x){csvNote={ok:false,t:x.message}}
@@ -729,7 +806,7 @@ $('sBtn').onclick=async()=>{const email=$('lEmail').value.trim(),password=$('lPa
   $('sBtn').disabled=true;
   try{const j=await authCall('signup',{email,password});if(j.access_token){saveSession(sessFrom(j));render();await syncNow()}else{$('lMsg').className='msg ok';$('lMsg').textContent='Compte créé. Confirme ton e-mail, puis reviens te connecter.'}}
   catch(err){$('lMsg').textContent=/registered|exists/i.test(err.message)?'Ce compte existe déjà : appuie sur « Se connecter ».':niceErr(err.message)}$('sBtn').disabled=false};
-$('logout').onclick=()=>{$('setS').classList.remove('on');saveSession(null);store={docs:{},pending:{}};lsSave();render()};
+$('logout').onclick=()=>{caps=null;capUrls={};stopSess();$('setS').classList.remove('on');saveSession(null);store={docs:{},pending:{}};lsSave();render()};
 
 /* ---------- démarrage ---------- */
 lsLoad();loadSession();render();

@@ -56,3 +56,14 @@ select cron.schedule('trading-alertes', '*/5 * * * *', $$
     body := '{}'::jsonb
   );
 $$);
+
+-- Captures d'écran de fin de session (stockage privé : chacun ne voit que son dossier)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('trading-captures', 'trading-captures', false, 8388608, array['image/jpeg','image/png','image/webp'])
+on conflict (id) do nothing;
+create policy "trading captures: lecture" on storage.objects for select to authenticated
+  using (bucket_id = 'trading-captures' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "trading captures: ajout" on storage.objects for insert to authenticated
+  with check (bucket_id = 'trading-captures' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "trading captures: suppression" on storage.objects for delete to authenticated
+  using (bucket_id = 'trading-captures' and (storage.foldername(name))[1] = auth.uid()::text);
