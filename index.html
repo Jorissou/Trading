@@ -47,21 +47,24 @@ h1{margin:0;font-size:24px;font-weight:600;line-height:1.1}
 .gear.spin svg{animation:sp .8s linear infinite}
 .gear.armed{width:auto;padding:0 12px;font-size:13px;font-weight:600;color:#ffb3bd;border-color:#6b1c2b}
 .gear svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.alert{display:flex;gap:12px;align-items:center;margin-top:14px;border-radius:14px;padding:12px 14px;background:#2a0d15;border:1px solid #6b1c2b}
-.alert.calm{background:#101a33;border-color:var(--heroline)}
-.alert .dot{flex:none;width:12px;height:12px;border-radius:50%;background:#ff4d63;box-shadow:0 0 0 0 rgba(255,77,99,.6);animation:pulse 1.8s infinite}
+.alert{margin-top:14px;border-radius:16px;padding:14px 16px;background:linear-gradient(135deg,#2a0d17,#1a0b14);border:1px solid #5a1a2a;color:var(--heroink)}
+.alert.calm{background:#0f1730;border-color:var(--heroline)}
+.al-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.al-pill{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.02em;color:#ff8a99;background:rgba(255,77,99,.12);border:1px solid rgba(255,77,99,.25);padding:4px 10px 4px 8px;border-radius:999px;white-space:nowrap}
+.alert.calm .al-pill{color:#7fe0bd;background:rgba(56,214,159,.1);border-color:rgba(56,214,159,.22)}
+.alert .dot{flex:none;width:8px;height:8px;border-radius:50%;background:#ff4d63;box-shadow:0 0 0 0 rgba(255,77,99,.6);animation:pulse 1.8s infinite}
 .alert.calm .dot{background:#38d69f;animation:none}
-.alert b{display:block;font-size:15px}.alert span{font-size:13px;color:#ffb3bd}
-.alert.calm span{color:var(--heromute)}
-.alert .cd{margin-left:auto;font:600 22px "Space Grotesk",sans-serif;white-space:nowrap;color:#ff7a8b}
-.alert.calm .cd{color:var(--heroink);font-size:15px}
-.alert.now{background:#e0263e;border-color:#ff5468}.alert.now span,.alert.now .cd{color:#fff}
-.voice{display:flex;align-items:center;gap:10px;margin-top:10px;padding:8px 8px 8px 14px;border-radius:14px;border:1px solid var(--heroline);font-size:14px;color:var(--heromute)}
-.voice svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.voice p{margin:0;flex:1}.voice b{color:var(--heroink)}
-.voice button{border:0;border-radius:10px;min-height:40px;padding:0 14px;font-weight:600;background:#1c2540;color:var(--heroink);white-space:nowrap}
-.voice button.go{background:#38d69f;color:#062217}
-.voice.on{border-color:#2d6b57;color:#9fe6c9}.voice.on svg{color:#38d69f}
+.al-cd{font:600 13px Inter,sans-serif;color:var(--heromute);white-space:nowrap}
+.al-cd b{font:600 20px "Space Grotesk",sans-serif;color:#fff;margin-left:4px;font-variant-numeric:tabular-nums}
+.al-main{display:flex;align-items:baseline;gap:12px;margin-top:10px}
+.al-time{font:600 28px/1 "Space Grotesk",sans-serif;color:#ff6b7d;font-variant-numeric:tabular-nums;flex:none}
+.al-name{font-size:16px;font-weight:600;line-height:1.3}
+.al-next{margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08);font-size:13px;color:var(--heromute)}
+.al-next b{color:#ffb3bd;font-weight:600}
+.alert.calm .al-main{margin-top:8px}.alert.calm .al-name{font-size:15px}.alert.calm .al-time{color:var(--heroink);font-size:20px}
+.alert.now{background:linear-gradient(135deg,#c81d36,#8f1226);border-color:#ff5468}
+.alert.now .al-pill{color:#fff;background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.3)}.alert.now .dot{background:#fff}
+.alert.now .al-time,.alert.now .al-cd,.alert.now .al-next,.alert.now .al-next b{color:#fff}
 @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,77,99,.6)}70%{box-shadow:0 0 0 10px rgba(255,77,99,0)}100%{box-shadow:0 0 0 0 rgba(255,77,99,0)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .tabs{display:flex;gap:6px;margin-top:14px}
@@ -432,9 +435,9 @@ function renderAlert(){
   const d=today(),big=evs().filter(e=>isBig(e)&&e.date===d),n=nowMin();
   const up=big.filter(e=>mins(e.time)>=n-10);
   if(up.length){const e=up[0],left=mins(e.time)-n,now=left<=15;
-    el.innerHTML=`<div class="alert${now?' now':''}" role="status"><div class="dot"></div><div><b>${esc(big.length>1?big.length+' grosses annonces aujourd\'hui':'Grosse annonce aujourd\'hui')}</b><span>${esc(e.time+' · '+e.title)}${up.length>1?' · puis '+esc(up.slice(1).map(x=>x.time+' '+(x.short||x.title)).join(', ')):''}</span></div><div class="cd">${left<=0?'en cours':'dans '+until(left)}</div></div>`;return}
+    el.innerHTML=`<div class="alert${now?' now':''}" role="status"><div class="al-top"><span class="al-pill"><i class="dot"></i>${esc(big.length>1?big.length+' grosses annonces aujourd\'hui':'Grosse annonce aujourd\'hui')}</span><span class="al-cd">${left<=0?'<b>en cours</b>':'dans<b>'+until(left)+'</b>'}</span></div><div class="al-main"><span class="al-time">${esc(e.time)}</span><span class="al-name">${esc(e.title)}</span></div>${up.length>1?`<div class="al-next">Ensuite ${up.slice(1).map(x=>`<b>${esc(x.time)}</b> ${esc(x.short||x.title)}`).join(' · ')}</div>`:''}</div>`;return}
   const nx=nextBig();
-  el.innerHTML=`<div class="alert calm"><div class="dot"></div><div><b>${big.length?'Les grosses annonces du jour sont passées':'Pas de grosse annonce aujourd\'hui'}</b><span>${nx?'Prochaine : '+esc(dayName(nx.date))+' à '+esc(nx.time)+', '+esc(nx.short||nx.title):'Rien de majeur prévu cette semaine.'}</span></div></div>`;
+  el.innerHTML=`<div class="alert calm"><div class="al-top"><span class="al-pill"><i class="dot"></i>${big.length?'Grosses annonces du jour passées':'Pas de grosse annonce aujourd\'hui'}</span></div>${nx?`<div class="al-main"><span class="al-time">${esc(nx.time)}</span><span class="al-name">${esc(nx.title)}</span></div><div class="al-next">Prochaine grosse annonce : <b>${esc(dayName(nx.date))}</b></div>`:'<div class="al-main"><span class="al-name" style="color:var(--heromute);font-weight:500">Rien de majeur prévu cette semaine.</span></div>'}</div>`;
 }
 
 /* ---------- vue Desk ---------- */
