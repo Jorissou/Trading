@@ -176,6 +176,13 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
 .caps figure{margin:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card)}
 .caps img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;cursor:zoom-in;background:var(--line)}
 .caps figcaption{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 10px;font-size:13px;color:var(--mute)}
+.calib{position:fixed;inset:0;z-index:9;background:rgba(0,0,0,.88);display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}
+.calib.on{display:flex}
+.calib p{color:#fff;margin:0;max-width:760px;text-align:center;font-size:15px}
+.calib .cv{position:relative;max-width:min(1200px,100%);max-height:70vh;overflow:auto;border-radius:8px}
+.calib canvas{display:block;max-width:100%;height:auto;cursor:crosshair;touch-action:none}
+.track{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--bg);font-size:14px;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between}
+.track b{font-variant-numeric:tabular-nums}
 .autoread{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);margin-left:auto}
 .autoread input{width:20px;height:20px;accent-color:var(--acc)}
 .ask{display:grid;grid-template-columns:minmax(0,1fr) max-content max-content;gap:8px;margin-top:12px}
@@ -256,6 +263,7 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
   <div id="view"></div>
 </main>
 
+<div class="calib" id="calib" role="dialog" aria-label="Zone de la case Position"><p><b>Encadre le chiffre de la case « POSITION »</b> de Tradovate (seulement le chiffre, pas les dollars en dessous). Clique et fais glisser.</p><div class="cv"><canvas id="calCv"></canvas></div><div class="row" style="margin:0"><button class="btn ghost" id="calCancel">Annuler</button><button class="btn" id="calOk" disabled>Enregistrer la zone</button></div></div>
 <div class="zoom" id="zoom" role="dialog" aria-label="Plan du coach en grand"><img id="zoomImg" alt="Plan du coach"></div>
 <div class="sheet" id="setS"><div class="in" role="dialog" aria-modal="true" aria-label="Réglages">
   <h3><span>Réglages</span><button class="link" id="setClose">Fermer</button></h3>
@@ -447,9 +455,80 @@ const hm=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes()
 function sessHtml(){
   const len=+(settings().sessionMin||120);
   if(capSess.stream){const left=Math.max(0,Math.round((capSess.end-Date.now())/60000));
-    return `<p><span class="recdot"></span><b>Session en cours</b> · fin à ${hm(capSess.end)}</p><div class="big2" id="sessLeft">reste ${until(left)}</div><p class="note" style="margin-top:2px">À la fin, l'appli prend une capture de ton écran et l'enregistre dans le Journal.</p><div class="row"><button class="btn soft" id="capNow">Capture maintenant</button><button class="btn" id="sessEnd">Terminer la session</button></div><p class="msg ok" id="capMsg">${esc(capMsg)}</p>`}
+    return `<p><span class="recdot"></span><b>Session en cours</b> · fin à ${hm(capSess.end)}</p><div class="big2" id="sessLeft">reste ${until(left)}</div><p class="note" style="margin-top:2px">À la fin, l'appli prend une capture de ton écran et l'enregistre dans le Journal.</p><div class="row"><button class="btn soft" id="capNow">Capture maintenant</button><button class="btn" id="sessEnd">Terminer la session</button></div>${trackHtml()}<p class="msg ok" id="capMsg">${esc(capMsg)}</p>`}
   if(CAN_CAP)return `<p>Lance ta session : à la fin, l'appli fait une <b>capture de ton écran Tradovate</b> et l'enregistre toute seule.</p><div class="row"><select id="sessLen" aria-label="Durée de la session">${[60,90,120,150,180].map(m=>`<option value="${m}" ${m===len?'selected':''}>${until(m)}</option>`).join('')}</select><button class="btn" id="sessGo">Démarrer ma session</button></div><p class="note">Ton navigateur te demandera quelle fenêtre partager : choisis Tradovate.</p><p class="msg ok" id="capMsg">${esc(capMsg)}</p>`;
   return `<p>Sur téléphone, prends une capture d'écran normale de Tradovate, puis ajoute-la ici. Sur ton PC, la capture se fait toute seule à la fin de ta session.</p><div class="row"><label class="btn soft" for="capFile" style="display:inline-flex;align-items:center">Ajouter une capture</label><input type="file" id="capFile" accept="image/*" hidden></div><p class="msg ok" id="capMsg">${esc(capMsg)}</p>`;
+}
+/* ---------- suivi des trades en direct : l'appli surveille la case Position sur l'écran partagé ---------- */
+const TR_KEY='trading-track-rect',TR_OPEN='trading-track-open';
+let trk={rect:null,on:false,sig:null,changedAt:0,busy:false,pos:null,flatEq:null,open:null,msg:'',last:0,worker:null,fails:0};
+try{trk.rect=JSON.parse(localStorage.getItem(TR_KEY)||'null');trk.open=JSON.parse(localStorage.getItem(TR_OPEN)||'null')}catch(e){}
+function trackHtml(){
+  if(!trk.rect)return `<div class="track"><span><b>Suivi des trades en direct</b> : l'appli note tes trades toute seule.</span><button class="btn soft" id="trSet">Activer</button></div>`;
+  const st=trk.pos==null?'lecture en cours…':trk.pos===0?'aucune position':(trk.pos>0?'achat ':'vente ')+Math.abs(trk.pos)+' contrat'+(Math.abs(trk.pos)>1?'s':'')+(trk.open&&trk.open.entry?' depuis '+trk.open.entry:'');
+  return `<div class="track"><span><span class="recdot" style="background:var(--grn)"></span>Suivi des trades : <b>${esc(st)}</b>${trk.msg?'<br><span class="mute">'+esc(trk.msg)+'</span>':''}</span><button class="link" id="trSet">Régler la zone</button></div>`;
+}
+async function frame(){
+  const tr=capSess.stream&&capSess.stream.getVideoTracks()[0];if(!tr||tr.readyState!=='live')return null;
+  if('ImageCapture' in window){try{return await new ImageCapture(tr).grabFrame()}catch(e){}}
+  const v=capSess.video;return v&&v.videoWidth?v:null;
+}
+const fw=f=>f.width||f.videoWidth,fh=f=>f.height||f.videoHeight;
+function cropCanvas(f,r,scale){const W=fw(f),H=fh(f),x=r.x*W,y=r.y*H,w=Math.max(4,r.w*W),h=Math.max(4,r.h*H),c=document.createElement('canvas');c.width=Math.round(w*scale);c.height=Math.round(h*scale);c.getContext('2d').drawImage(f,x,y,w,h,0,0,c.width,c.height);return c}
+function signature(f){const c=cropCanvas(f,trk.rect,Math.min(1,96/(trk.rect.w*fw(f)))),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data,out=[];for(let i=0;i<d.length;i+=4)out.push((d[i]+d[i+1]+d[i+2])/3);return out}
+const b64of=c=>c.toDataURL('image/jpeg',.9).split(',')[1];
+async function trackTick(){
+  if(!trk.on||!trk.rect||trk.busy||!capSess.stream)return;
+  const f=await frame();if(!f)return;
+  let sg;try{sg=signature(f)}catch(e){return}
+  if(trk.sig&&trk.sig.length===sg.length){let d=0;for(let i=0;i<sg.length;i++)d+=Math.abs(sg[i]-trk.sig[i]);if(d/sg.length>5)trk.changedAt=Date.now()}else if(trk.sig)trk.changedAt=Date.now();
+  trk.sig=sg;
+  const due=trk.pos==null&&Date.now()-trk.last>8000;
+  if((trk.changedAt&&Date.now()-trk.changedAt>1500)||due){trk.changedAt=0;await trackRead(f)}
+}
+async function trackRead(f){
+  trk.busy=true;trk.last=Date.now();
+  try{const crop=cropCanvas(f,trk.rect,Math.max(1,Math.min(4,240/(trk.rect.w*fw(f))))),full=document.createElement('canvas'),sc=Math.min(1,1600/fw(f));full.width=Math.round(fw(f)*sc);full.height=Math.round(fh(f)*sc);full.getContext('2d').drawImage(f,0,0,full.width,full.height);
+    const r=await fn('read',{images:[{media_type:'image/jpeg',data:b64of(crop)},{media_type:'image/jpeg',data:b64of(full)}]});
+    if(r.position==null){trk.fails++;trk.msg=trk.fails>2?'Je n\'arrive pas à lire la case Position : règle la zone.':'';return}
+    trk.fails=0;trk.msg='';applyPos(r.position,r.last,r.equity);
+  }catch(e){trk.msg=niceErr(e.message)}
+  finally{trk.busy=false;const el=$('sessCard');if(el&&tab==='desk'&&!document.activeElement?.matches('input,textarea,select'))render()}
+}
+const saveOpen=()=>{try{trk.open?localStorage.setItem(TR_OPEN,JSON.stringify(trk.open)):localStorage.removeItem(TR_OPEN)}catch(e){}};
+function closeTrade(exit,eq){
+  const o=trk.open;if(!o)return;const sg=o.side==='short'?-1:1;
+  let pnl=(eq!=null&&o.flatEq!=null)?Math.round((eq-o.flatEq)*100)/100:(exit!=null&&o.entry!=null?(exit-o.entry)*sg*o.qty*settings().pt:null);
+  const d=new Date(o.t);
+  put('trades','live_'+o.t,{side:o.side,entry:o.entry,exit:exit!=null?exit:o.entry,stop:null,qty:o.qty,pnl:pnl==null?undefined:pnl,date:ymd(d),time:pad(d.getHours())+':'+pad(d.getMinutes()),ts:Date.now(),note:'Détecté en direct',src:'live'});
+  if(eq!=null)put('settings','main',{...settings(),equity:eq});
+  speak('Trade fermé'+(pnl!=null?' : '+(pnl>=0?'plus ':'moins ')+Math.abs(Math.round(pnl))+' dollars.':'.'));
+  trk.open=null;saveOpen();
+}
+function applyPos(p,last,eq){
+  const prev=trk.pos;trk.pos=p;
+  if(p===0){if(trk.open)closeTrade(last,eq);if(eq!=null)trk.flatEq=eq;return}
+  const side=p>0?'long':'short';
+  if(trk.open&&trk.open.side!==side){closeTrade(last,null)}
+  if(!trk.open){trk.open={side,qty:Math.abs(p),entry:last,t:Date.now(),flatEq:trk.flatEq};saveOpen();
+    speak('Trade ouvert : '+(side==='long'?'achat':'vente')+' de '+Math.abs(p)+' contrat'+(Math.abs(p)>1?'s':'')+(last?' vers '+String(last).replace('.',' virgule '):'')+'.');return}
+  if(Math.abs(p)>trk.open.qty){trk.open.qty=Math.abs(p);saveOpen()}
+}
+function trackStart(){
+  if(!trk.rect||!capSess.stream)return;trk.on=true;trk.sig=null;trk.pos=null;trk.last=0;trk.fails=0;
+}
+function trackStop(){trk.on=false;trk.sig=null;trk.pos=null}
+async function calibrate(){
+  const f=await frame();if(!f){capMsg='Le partage d\'écran n\'est pas actif.';render();return}
+  const cv=$('calCv'),g=cv.getContext('2d');cv.width=fw(f);cv.height=fh(f);g.drawImage(f,0,0);const snap=g.getImageData(0,0,cv.width,cv.height);
+  let a=null,r=null;$('calOk').disabled=true;$('calib').classList.add('on');
+  const pt=e=>{const b=cv.getBoundingClientRect();return {x:(e.clientX-b.left)/b.width,y:(e.clientY-b.top)/b.height}};
+  const draw=()=>{g.putImageData(snap,0,0);if(!r)return;g.strokeStyle='#22c55e';g.lineWidth=Math.max(2,cv.width/500);g.fillStyle='rgba(34,197,94,.18)';g.fillRect(r.x*cv.width,r.y*cv.height,r.w*cv.width,r.h*cv.height);g.strokeRect(r.x*cv.width,r.y*cv.height,r.w*cv.width,r.h*cv.height)};
+  cv.onpointerdown=e=>{a=pt(e);r=null;cv.setPointerCapture(e.pointerId)};
+  cv.onpointermove=e=>{if(!a)return;const b=pt(e);r={x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w:Math.abs(b.x-a.x),h:Math.abs(b.y-a.y)};draw()};
+  cv.onpointerup=()=>{a=null;$('calOk').disabled=!(r&&r.w*cv.width>6&&r.h*cv.height>6)};
+  $('calCancel').onclick=()=>$('calib').classList.remove('on');
+  $('calOk').onclick=()=>{trk.rect=r;try{localStorage.setItem(TR_KEY,JSON.stringify(r))}catch(e){}$('calib').classList.remove('on');trackStart();render();if(voiceOn)speak('Suivi des trades activé.')};
 }
 async function storage(path,opt){await fresh();const r=await fetch(CFG.url+'/storage/v1/'+path,{...opt,headers:{apikey:CFG.anonKey,Authorization:'Bearer '+session.access_token,...(opt&&opt.headers||{})}});if(!r.ok)throw new Error('Stockage '+r.status+' : '+(await r.text()).slice(0,120));return r}
 async function saveCapture(blob,label){
@@ -464,7 +543,7 @@ async function grab(label){
   const v=capSess.video;if(!v||!v.videoWidth)throw new Error('Impossible de lire l\'écran partagé.');
   await saveCapture(await toJpeg(v,v.videoWidth,v.videoHeight),label);
 }
-function stopSess(){clearInterval(capSess.timer);if(capSess.stream)capSess.stream.getTracks().forEach(t=>t.stop());capSess={stream:null,video:null,end:0,timer:null}}
+function stopSess(){clearInterval(capSess.timer);if(capSess.worker)capSess.worker.terminate();trackStop();if(capSess.stream)capSess.stream.getTracks().forEach(t=>t.stop());capSess={stream:null,video:null,end:0,timer:null,worker:null}}
 async function endSess(auto){
   try{await grab(auto?'Session terminée : capture enregistrée':'Capture de fin de session enregistrée');if(voiceOn||auto)speak('Session terminée. Ta capture d\'écran est enregistrée.')}
   catch(e){capMsg=niceErr(e.message)}
@@ -476,7 +555,10 @@ async function startSess(){
     const v=document.createElement('video');v.muted=true;v.playsInline=true;v.srcObject=st;await v.play();
     capSess={stream:st,video:v,end:Date.now()+len*60000,timer:null};
     st.getVideoTracks()[0].addEventListener('ended',()=>{if(capSess.stream===st){capMsg='Le partage d\'écran a été arrêté : la capture de fin ne pourra pas se faire.';stopSess();render()}});
-    capSess.timer=setInterval(()=>{if(Date.now()>=capSess.end){endSess(true);return}const el=$('sessLeft');if(el)el.textContent='reste '+until(Math.max(0,Math.round((capSess.end-Date.now())/60000)))},15000);
+    // minuteur dans un worker : il continue à battre même quand l'appli est derrière Tradovate
+    let n=0;const w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),1000)'],{type:'text/javascript'})));capSess.worker=w;
+    w.onmessage=()=>{if(!capSess.stream)return;if(Date.now()>=capSess.end){endSess(true);return}if(++n%15===0){const el=$('sessLeft');if(el)el.textContent='reste '+until(Math.max(0,Math.round((capSess.end-Date.now())/60000)))}trackTick()};
+    if(trk.rect)trackStart();
     if(voiceOn)speak('Session lancée pour '+until(len).replace(' h ',' heure ')+'. Bonne session.');
   }catch(e){capMsg=e&&e.name==='NotAllowedError'?'Partage d\'écran refusé : la session n\'a pas démarré.':'Impossible de lancer la capture d\'écran.'}
   render();
@@ -485,6 +567,7 @@ function bindSess(){
   const g=$('sessGo');if(g)g.onclick=startSess;
   const n=$('capNow');if(n)n.onclick=async()=>{try{await grab('Capture enregistrée')}catch(e){capMsg=niceErr(e.message)}render()};
   const e=$('sessEnd');if(e)e.onclick=()=>endSess(false);
+  const ts=$('trSet');if(ts)ts.onclick=calibrate;
   const f=$('capFile');if(f)f.onchange=async ev=>{const file=ev.target.files[0];if(!file)return;capMsg='Envoi…';render();
     try{const url=URL.createObjectURL(file),img=await new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ko;i.src=url});await saveCapture(await toJpeg(img,img.naturalWidth,img.naturalHeight));URL.revokeObjectURL(url)}catch(x){capMsg=niceErr(x.message)}render()};
 }
@@ -626,7 +709,7 @@ function journalView(){
     <h2>Captures de session <small>${caps?caps.length:''}</small></h2>
     <div class="card" style="margin-bottom:6px">${caps===null?'<p class="empty">Chargement…</p>':caps.length?`<div class="caps">${caps.map(n=>`<figure><img data-cap="${esc(n)}" alt="Capture du ${esc(capLabel(n))}"><figcaption><span>${esc(capLabel(n))}</span><button class="del" data-capdel="${esc(n)}">Supprimer</button></figcaption></figure>`).join('')}</div>`:'<p class="empty">Aucune capture pour l\'instant. Lance ta session depuis l\'onglet Desk : la capture de fin s\'enregistre ici.</p>'}</div>
     <h2>Historique</h2>
-    <div class="card tight">${n?'<ul class="trades">'+ts.map(t=>{const k=tradeCalc(t);return `<li><div><div class="a">${t.side==='short'?'Vente':'Achat'} · ${esc(t.entry)} → ${esc(t.exit)}${t.qty>1?' · '+t.qty+' contrats':''}</div><div class="b">${esc(dayName(t.date))} ${t.src==='tradovate'?' · Tradovate':''} · ${t.stop!=null&&t.stop!==''?'stop '+esc(t.stop)+' · ':''}${k.pts>=0?'+':''}${k.pts.toFixed(2).replace('.',',')} pts${k.r!=null?' · '+k.r.toFixed(1).replace('.',',')+' R':''}${t.time?' · '+esc(t.time):''}</div></div><div class="p ${k.usd>=0?'up':'down'}">${money(k.usd)}</div><div class="x"><span class="b">${esc(t.note||'')}</span><button class="del" data-del="${esc(t.id)}">Supprimer</button></div></li>`}).join('')+'</ul>':'<p class="empty">Aucun trade pour l\'instant. Ajoute ton premier à droite.</p>'}</div>
+    <div class="card tight">${n?'<ul class="trades">'+ts.map(t=>{const k=tradeCalc(t);return `<li><div><div class="a">${t.side==='short'?'Vente':'Achat'} · ${esc(t.entry)} → ${esc(t.exit)}${t.qty>1?' · '+t.qty+' contrats':''}</div><div class="b">${esc(dayName(t.date))} ${t.src==='tradovate'?' · Tradovate':t.src==='live'?' · en direct':''} · ${t.stop!=null&&t.stop!==''?'stop '+esc(t.stop)+' · ':''}${k.pts>=0?'+':''}${k.pts.toFixed(2).replace('.',',')} pts${k.r!=null?' · '+k.r.toFixed(1).replace('.',',')+' R':''}${t.time?' · '+esc(t.time):''}</div></div><div class="p ${k.usd>=0?'up':'down'}">${money(k.usd)}</div><div class="x"><span class="b">${esc(t.note||'')}</span><button class="del" data-del="${esc(t.id)}">Supprimer</button></div></li>`}).join('')+'</ul>':'<p class="empty">Aucun trade pour l\'instant. Ajoute ton premier à droite.</p>'}</div>
   </div><div class="side first">
     <h2>Importer de Tradovate</h2>
     <div class="card">
@@ -661,7 +744,9 @@ function importTradovate(text){
   const H=rows[0].map(h=>h.trim().toLowerCase().replace(/[^a-z]/g,''));const col=(...ns)=>{for(const n of ns){const i=H.indexOf(n);if(i>=0)return i}return -1};
   const iQ=col('qty','quantity'),iBP=col('buyprice'),iSP=col('sellprice'),iPL=col('pnl','pl','profitloss'),iBT=col('boughttimestamp','buytime','boughttime'),iST=col('soldtimestamp','selltime','soldtime'),iBF=col('buyfillid'),iSF=col('sellfillid'),iSy=col('symbol','contract');
   if(iBP<0||iSP<0||iBT<0||iST<0)throw new Error('Ce n\'est pas le fichier « Performance » de Tradovate. Vérifie l\'onglet choisi.');
-  let added=0,dup=0;
+  let added=0,dup=0,replaced=0;
+  const dates=new Set();for(const r of rows.slice(1)){const st=tvDate(r[iST]),bt=tvDate(r[iBT]);if(st&&bt)dates.add(ymd(bt<=st?st:bt))}
+  for(const t of coll('trades'))if(t.src==='live'&&dates.has(t.date)){drop('trades',t.id);replaced++}
   for(const r of rows.slice(1)){
     const bp=money2(r[iBP]),sp=money2(r[iSP]),bt=tvDate(r[iBT]),st=tvDate(r[iST]),qty=Math.abs(parseInt(r[iQ]))||1;
     if(isNaN(bp)||isNaN(sp)||!bt||!st)continue;
@@ -671,7 +756,7 @@ function importTradovate(text){
     const pnl=iPL>=0?money2(r[iPL]):NaN;
     put('trades',id,{side:long?'long':'short',entry:long?bp:sp,exit:long?sp:bp,stop:null,qty,pnl:isNaN(pnl)?undefined:pnl,date:ymd(closeT),time:pad(openT.getHours())+':'+pad(openT.getMinutes()),ts:closeT.getTime(),note:(iSy>=0?String(r[iSy]).trim():''),src:'tradovate'});added++;
   }
-  return {added,dup};
+  return {added,dup,replaced};
 }
 function bindJournal(){
   if(caps===null)loadCaps();
@@ -679,7 +764,7 @@ function bindJournal(){
   document.querySelectorAll('[data-capdel]').forEach(b=>b.onclick=async()=>{if(!b.classList.contains('armed')){b.classList.add('armed');b.textContent='Confirmer';setTimeout(()=>{if(b.isConnected){b.classList.remove('armed');b.textContent='Supprimer'}},3000);return}
     try{await storage('object/'+BUCKET+'/'+session.user.id+'/'+b.dataset.capdel,{method:'DELETE'});caps=caps.filter(n=>n!==b.dataset.capdel)}catch(e){}render()});
   $('csvIn').onchange=async e=>{const f=e.target.files[0];if(!f)return;const m=$('csvMsg');
-    try{const {added,dup}=importTradovate(await f.text());csvNote={ok:true,t:added?added+' trade'+(added>1?'s importés':' importé')+(dup?', '+dup+' déjà présent'+(dup>1?'s':''):'')+'.':(dup?'Tous ces trades étaient déjà dans le journal.':'Aucun trade trouvé dans ce fichier.')}}
+    try{const {added,dup,replaced}=importTradovate(await f.text());csvNote={ok:true,t:(added?added+' trade'+(added>1?'s importés':' importé')+(dup?', '+dup+' déjà présent'+(dup>1?'s':''):'')+'.':(dup?'Tous ces trades étaient déjà dans le journal.':'Aucun trade trouvé dans ce fichier.'))+(replaced?' Les '+replaced+' trade'+(replaced>1?'s détectés':' détecté')+' en direct sont remplacés par les chiffres exacts de Tradovate.':'')}}
     catch(x){csvNote={ok:false,t:x.message}}
     render();setTimeout(()=>{csvNote={t:'',ok:true}},15000)};
   document.querySelectorAll('[data-side]').forEach(b=>b.onclick=()=>{tSide=b.dataset.side;document.querySelectorAll('[data-side]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.side===tSide));prev()});

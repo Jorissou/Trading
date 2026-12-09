@@ -85,6 +85,43 @@ async function fillActuals(now: { min: number; date: string }) {
   return fresh;
 }
 
+/* ---------- Lecture de l'écran Tradovate (suivi des trades en direct) ---------- */
+const num = (v: unknown) => {
+  if (typeof v === "number") return isFinite(v) ? v : null;
+  let t = String(v ?? "").replace(/[^0-9,.\-]/g, "");
+  if (!t) return null;
+  if (/,\d{1,2}$/.test(t) && !/\.\d/.test(t)) t = t.replace(/\./g, "").replace(",", ".");
+  else t = t.replace(/,/g, "");
+  const n = parseFloat(t);
+  return isFinite(n) ? n : null;
+};
+async function readScreen(images: Img[]) {
+  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!key) throw new Error("Clé Anthropic manquante");
+  const imgs = images.filter((i) => i && OK_TYPES.includes(i.media_type) && typeof i.data === "string" && i.data.length < 5_000_000).slice(0, 2);
+  if (!imgs.length) throw new Error("image manquante");
+  const content: unknown[] = imgs.map((i) => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } }));
+  content.push({ type: "text", text: `Image 1 : la case « Position » de la plateforme Tradovate (agrandie). Image 2 : l'écran complet de Tradovate.
+Lis et réponds UNIQUEMENT avec un objet JSON sur une ligne :
+{"position": <nombre de contrats de la case Position, négatif si vendeur (short), 0 si aucune position>, "last": <le prix « Dernier » (last) de l'instrument MES, ou null>, "equity": <le montant « Équité » du compte, ou null>}
+Si tu ne peux pas lire la position avec certitude, mets "position": null. N'invente rien.` });
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: MODEL, max_tokens: 200, messages: [{ role: "user", content }] }),
+  });
+  const j = await r.json();
+  if (!r.ok) throw new Error("IA : " + (j?.error?.message || r.status));
+  const text = (j.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) return { position: null, last: null, equity: null };
+  try {
+    const o = JSON.parse(m[0]);
+    const p = num(o.position);
+    return { position: p === null ? null : Math.round(p), last: num(o.last), equity: num(o.equity) };
+  } catch { return { position: null, last: null, equity: null }; }
+}
+
 /* ---------- Notifications ---------- */
 type Cfg = { public_key: string; private_key: string; cron_token: string };
 async function config(): Promise<Cfg> {
@@ -176,6 +213,10 @@ Deno.serve(async (req) => {
     if (action === "coach" && req.method === "POST") {
       const { system, messages, images } = await req.json();
       return json({ text: await coach(system, messages, images) });
+    }
+    if (action === "read" && req.method === "POST") {
+      const { images } = await req.json();
+      return json(await readScreen(images || []));
     }
     if (action === "test" && req.method === "POST") {
       const cfg = await config();
