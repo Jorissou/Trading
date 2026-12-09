@@ -461,11 +461,12 @@ function sessHtml(){
 }
 /* ---------- suivi des trades en direct : l'appli surveille la case Position sur l'écran partagé ---------- */
 const TR_KEY='trading-track-rect',TR_OPEN='trading-track-open';
-let trk={rect:null,on:false,sig:null,changedAt:0,busy:false,pos:null,flatEq:null,open:null,msg:'',last:0,worker:null,fails:0};
-try{trk.rect=JSON.parse(localStorage.getItem(TR_KEY)||'null');trk.open=JSON.parse(localStorage.getItem(TR_OPEN)||'null')}catch(e){}
+let trk={rect:null,on:false,sig:null,changedAt:0,busy:false,pos:null,flatEq:null,lots:[],group:{open:false,pnl:0,flatEq:null},msg:'',last:0,worker:null,fails:0};
+try{trk.rect=JSON.parse(localStorage.getItem(TR_KEY)||'null');const l=JSON.parse(localStorage.getItem(TR_OPEN)||'[]');if(Array.isArray(l))trk.lots=l}catch(e){}
 function trackHtml(){
   if(!trk.rect)return `<div class="track"><span><b>Suivi des trades en direct</b> : l'appli note tes trades toute seule.</span><button class="btn soft" id="trSet">Activer</button></div>`;
-  const st=trk.pos==null?'lecture en cours…':trk.pos===0?'aucune position':(trk.pos>0?'achat ':'vente ')+Math.abs(trk.pos)+' contrat'+(Math.abs(trk.pos)>1?'s':'')+(trk.open&&trk.open.entry?' depuis '+trk.open.entry:'');
+  const q=lotsQty(),ents=trk.lots.filter(l=>l.entry!=null),avg=ents.length?ents.reduce((a,l)=>a+l.entry*l.qty,0)/ents.reduce((a,l)=>a+l.qty,0):null;
+  const st=trk.pos==null?'lecture en cours…':trk.pos===0?'aucune position':(trk.pos>0?'achat ':'vente ')+Math.abs(trk.pos)+' contrat'+(Math.abs(trk.pos)>1?'s':'')+(avg!=null?(q>1?' · prix moyen ':' à ')+avg.toFixed(2):'')+(trk.group.open&&trk.group.pnl?' · déjà encaissé '+money(trk.group.pnl):'');
   return `<div class="track"><span><span class="recdot" style="background:var(--grn)"></span>Suivi des trades : <b>${esc(st)}</b>${trk.msg?'<br><span class="mute">'+esc(trk.msg)+'</span>':''}</span><button class="link" id="trSet">Régler la zone</button></div>`;
 }
 async function frame(){
@@ -495,24 +496,46 @@ async function trackRead(f){
   }catch(e){trk.msg=niceErr(e.message)}
   finally{trk.busy=false;const el=$('sessCard');if(el&&tab==='desk'&&!document.activeElement?.matches('input,textarea,select'))render()}
 }
-const saveOpen=()=>{try{trk.open?localStorage.setItem(TR_OPEN,JSON.stringify(trk.open)):localStorage.removeItem(TR_OPEN)}catch(e){}};
-function closeTrade(exit,eq){
-  const o=trk.open;if(!o)return;const sg=o.side==='short'?-1:1;
-  let pnl=(eq!=null&&o.flatEq!=null)?Math.round((eq-o.flatEq)*100)/100:(exit!=null&&o.entry!=null?(exit-o.entry)*sg*o.qty*settings().pt:null);
-  const d=new Date(o.t);
-  put('trades','live_'+o.t,{side:o.side,entry:o.entry,exit:exit!=null?exit:o.entry,stop:null,qty:o.qty,pnl:pnl==null?undefined:pnl,date:ymd(d),time:pad(d.getHours())+':'+pad(d.getMinutes()),ts:Date.now(),note:'Détecté en direct',src:'live'});
-  if(eq!=null)put('settings','main',{...settings(),equity:eq});
-  speak('Trade fermé'+(pnl!=null?' : '+(pnl>=0?'plus ':'moins ')+Math.abs(Math.round(pnl))+' dollars.':'.'));
-  trk.open=null;saveOpen();
+// Chaque contrat ajouté devient une « ligne » (entrée, heure). Quand la position baisse, les plus anciennes se ferment
+// en premier (comme Tradovate) : chaque sortie partielle devient un trade à part dans le Journal.
+const saveOpen=()=>{try{trk.lots.length?localStorage.setItem(TR_OPEN,JSON.stringify(trk.lots)):localStorage.removeItem(TR_OPEN)}catch(e){}};
+const lotsQty=()=>trk.lots.reduce((a,l)=>a+l.qty,0);
+const lotsSigned=()=>trk.lots.reduce((a,l)=>a+(l.side==='long'?1:-1)*l.qty,0);
+function closeLots(n,exit){
+  let pnlSum=0,closed=0;
+  while(n>0&&trk.lots.length){const l=trk.lots[0],q=Math.min(n,l.qty),sg=l.side==='short'?-1:1,ex=exit!=null?exit:l.entry;
+    const pnl=(l.entry!=null&&exit!=null)?Math.round((ex-l.entry)*sg*q*settings().pt*100)/100:null,d=new Date(l.t);
+    put('trades','live_'+l.t+'_'+Date.now()+'_'+closed,{side:l.side,entry:l.entry,exit:ex,stop:null,qty:q,pnl:pnl==null?undefined:pnl,date:ymd(d),time:pad(d.getHours())+':'+pad(d.getMinutes()),ts:Date.now()+closed,note:'Détecté en direct',src:'live'});
+    if(pnl!=null)pnlSum+=pnl;closed+=q;l.qty-=q;n-=q;if(l.qty<=0)trk.lots.shift()}
+  trk.group.pnl+=pnlSum;
+  return {closed,pnl:pnlSum};
 }
+const dollars=v=>(v>=0?'plus ':'moins ')+Math.abs(Math.round(v))+' dollars';
 function applyPos(p,last,eq){
-  const prev=trk.pos;trk.pos=p;
-  if(p===0){if(trk.open)closeTrade(last,eq);if(eq!=null)trk.flatEq=eq;return}
-  const side=p>0?'long':'short';
-  if(trk.open&&trk.open.side!==side){closeTrade(last,null)}
-  if(!trk.open){trk.open={side,qty:Math.abs(p),entry:last,t:Date.now(),flatEq:trk.flatEq};saveOpen();
-    speak('Trade ouvert : '+(side==='long'?'achat':'vente')+' de '+Math.abs(p)+' contrat'+(Math.abs(p)>1?'s':'')+(last?' vers '+String(last).replace('.',' virgule '):'')+'.');return}
-  if(Math.abs(p)>trk.open.qty){trk.open.qty=Math.abs(p);saveOpen()}
+  trk.pos=p;
+  const cur=lotsSigned();
+  if(p===cur){if(p===0&&eq!=null)trk.flatEq=eq;return}
+  const curSide=cur>0?'long':'short',newSide=p>0?'long':'short';
+  let said=[];
+  // baisse de la position (ou inversion) : on ferme des contrats
+  if(cur!==0&&(p===0||newSide!==curSide||Math.abs(p)<Math.abs(cur))){
+    const n=(p===0||newSide!==curSide)?Math.abs(cur):Math.abs(cur)-Math.abs(p);
+    const r=closeLots(n,last);said.push((r.closed>1?r.closed+' contrats fermés':'Contrat fermé')+' : '+dollars(r.pnl));
+  }
+  // hausse de la position (ou inversion) : on ouvre des contrats au prix actuel
+  const now=lotsSigned();
+  if(p!==0&&Math.abs(p)>Math.abs(now)){
+    if(!trk.lots.length&&!trk.group.open){trk.group={open:true,pnl:0,flatEq:trk.flatEq}}
+    const add=Math.abs(p)-Math.abs(now);trk.lots.push({side:newSide,qty:add,entry:last,t:Date.now()});
+    said.push((add>1?add+' contrats':'Un contrat')+(trk.lots.length>1?' de plus':'')+' en '+(newSide==='long'?'achat':'vente')+(last?' à '+String(last).replace('.',' virgule '):''));
+  }
+  // retour à plat : bilan de toute la position
+  if(p===0){
+    if(eq!=null){if(trk.group.flatEq!=null){const real=Math.round((eq-trk.group.flatEq)*100)/100;said.push('Position fermée. Bilan : '+dollars(real)+', frais compris')}put('settings','main',{...settings(),equity:eq});trk.flatEq=eq}
+    trk.group={open:false,pnl:0,flatEq:null};
+  }
+  saveOpen();
+  if(said.length)speak(said.join('. ')+'.');
 }
 function trackStart(){
   if(!trk.rect||!capSess.stream)return;trk.on=true;trk.sig=null;trk.pos=null;trk.last=0;trk.fails=0;
