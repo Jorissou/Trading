@@ -43,6 +43,9 @@ button:disabled{opacity:.5;cursor:default}
 h1{margin:0;font-size:24px;font-weight:600;line-height:1.1}
 .date{font-size:13px;color:var(--heromute)}.date::first-letter,.dayh::first-letter{text-transform:uppercase}
 .gear{width:44px;height:44px;border:1px solid var(--heroline);border-radius:12px;background:none;display:grid;place-items:center;color:var(--heroink)}
+.hbtns{display:flex;gap:8px;align-items:center}
+.gear.spin svg{animation:sp .8s linear infinite}
+.gear.armed{width:auto;padding:0 12px;font-size:13px;font-weight:600;color:#ffb3bd;border-color:#6b1c2b}
 .gear svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .alert{display:flex;gap:12px;align-items:center;margin-top:14px;border-radius:14px;padding:12px 14px;background:#2a0d15;border:1px solid #6b1c2b}
 .alert.calm{background:#101a33;border-color:var(--heroline)}
@@ -281,7 +284,8 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
 <header class="hero"><div class="wrap">
   <div class="hrow">
     <div class="brand"><img class="logo" src="icon-trading-192.png" alt=""><div><h1>Desk de trading</h1><div class="date" id="date"></div></div></div>
-    <button class="gear" id="gear" aria-label="Réglages" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    <div class="hbtns"><button class="gear" id="reload" aria-label="Rafraîchir l'appli" title="Rafraîchir"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
+    <button class="gear" id="gear" aria-label="Réglages" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div>
   </div>
   <div id="alert"></div>
   <div id="voice"></div>
@@ -1017,6 +1021,14 @@ const getTheme=()=>{try{return localStorage.getItem('trading-theme')||'auto'}cat
 function paintTheme(){const t=getTheme();document.querySelectorAll('[data-theme-set]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.themeSet===t))}
 $('themeC').onclick=e=>{const b=e.target.closest('[data-theme-set]');if(!b)return;const t=b.dataset.themeSet;try{localStorage.setItem('trading-theme',t)}catch(x){}
   if(t==='auto')delete document.documentElement.dataset.theme;else document.documentElement.dataset.theme=t;paintTheme();render()};
+$('reload').onclick=async()=>{
+  const b=$('reload');
+  if(capSess.stream&&!b.classList.contains('armed')){b.classList.add('armed');b.textContent='Ta session va s\'arrêter. Rafraîchir ?';setTimeout(()=>{if(b.classList.contains('armed')){b.classList.remove('armed');b.innerHTML='<svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>'}},4000);return}
+  b.classList.remove('armed');b.classList.add('spin');
+  try{await Promise.race([syncNow(),new Promise(r=>setTimeout(r,4000))])}catch(e){}
+  try{const r=await navigator.serviceWorker?.getRegistration();if(r)await Promise.race([r.update(),new Promise(x=>setTimeout(x,3000))])}catch(e){}
+  location.reload();
+};
 $('gear').onclick=()=>{$('setS').classList.add('on');$('who').textContent='Connecté : '+(session?.user?.email||'');paintTheme();refreshNotif()};
 $('zoom').onclick=()=>$('zoom').classList.remove('on');
 $('setClose').onclick=()=>$('setS').classList.remove('on');
