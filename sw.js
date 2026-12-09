@@ -1,4 +1,4 @@
-var CACHE='trading-v12';
+var CACHE='trading-v13';
 var FILES=['./','index.html','config.js','manifest.json','icon-trading-192.png','icon-trading-512.png','apple-touch-icon-trading.png','badge-trading.png'];
 self.addEventListener('install',function(e){e.waitUntil(caches.open(CACHE).then(function(c){return c.addAll(FILES)}).then(function(){return self.skipWaiting()}))});
 self.addEventListener('activate',function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k.indexOf('trading-')===0&&k!==CACHE}).map(function(k){return caches.delete(k)}))}).then(function(){return self.clients.claim()}))});

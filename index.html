@@ -435,7 +435,7 @@ function drawBand(){
   const W=box.clientWidth,H=box.clientHeight;if(!W)return;
   const L=10,R=10,T=30,B=26,x=h=>L+(W-L-R)*h/24,d=today(),n=new Date();
   let s='';
-  [[0,9,'Nuit','Nuit','--sNuit'],[9,14,'Londres','LDN','--sLon'],[15.5,22,'Séance US','US','--sUs']].forEach(([a,b,t,sh,c])=>{const g=3,x0=x(a)+(a>0?g:0),x1=x(b)-g,w=Math.max(0,x1-x0),lab=w>=t.length*6.8+10?t:sh;s+=`<rect x="${x0}" y="${T}" width="${w}" height="${H-T-B}" rx="6" fill="var(${c}F)"/><rect x="${x0}" y="${T}" width="${w}" height="4" rx="2" fill="var(${c}B)"/><text x="${x0+w/2}" y="${T+21}" text-anchor="middle" fill="var(${c}T)" font-weight="700">${lab}</text>`});
+  [[0,9,'Nuit','Nuit','--sNuit'],[9,14,'Londres','LDN','--sLon'],[15.5,22,'US','US','--sUs']].forEach(([a,b,t,sh,c])=>{const g=3,x0=x(a)+(a>0?g:0),x1=x(b)-g,w=Math.max(0,x1-x0),lab=w>=t.length*6.8+10?t:sh;s+=`<rect x="${x0}" y="${T}" width="${w}" height="${H-T-B}" rx="6" fill="var(${c}F)"/><rect x="${x0}" y="${T}" width="${w}" height="4" rx="2" fill="var(${c}B)"/><text x="${x0+w/2}" y="${T+21}" text-anchor="middle" fill="var(${c}T)" font-weight="700">${lab}</text>`});
   const step=W<520?6:3;
   for(let h=0;h<=24;h+=step)s+=`<text x="${x(h)}" y="${H-8}" text-anchor="${h===0?'start':h===24?'end':'middle'}" fill="var(--mute)">${h}h</text>`;
   const td=evs().filter(e=>e.date===d&&mins(e.time)!=null);
