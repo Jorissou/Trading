@@ -439,11 +439,15 @@ function drawBand(){
   const step=W<520?6:3;
   for(let h=0;h<=24;h+=step)s+=`<text x="${x(h)}" y="${H-8}" text-anchor="${h===0?'start':h===24?'end':'middle'}" fill="var(--mute)">${h}h</text>`;
   const td=evs().filter(e=>e.date===d&&mins(e.time)!=null);
-  td.forEach((e,i)=>{const X=x(mins(e.time)/60),c=isBig(e)?'var(--red)':'var(--amb)',y=T+40+(i%2)*32,anc=X>W*.68?'end':'start',dx=anc==='end'?-11:11;
-    s+=`<line x1="${X}" y1="${T}" x2="${X}" y2="${H-B}" stroke="${c}" stroke-width="${isBig(e)?3:2}"/><circle cx="${X}" cy="${y}" r="${isBig(e)?7:5}" fill="${c}"/><text x="${X+dx}" y="${y+4}" text-anchor="${anc}" fill="${c}" font-weight="700">${esc(e.time)} ${esc(e.short||e.title)}</text>`});
+  let EL='';
+  td.forEach((e,i)=>{const X=x(mins(e.time)/60),c=isBig(e)?'var(--red)':'var(--amb)',y=T+46+(i%3)*24,anc=X>W*.6?'end':'start';
+    const tk=anc==='end'?-9:9;
+    const lab=e.time+' '+(e.short||e.title),lw=lab.length*6.9+10,tx=X+tk+(tk<0?-4:4),bx=tk<0?tx-lw+5:tx-5;
+    s+=`<line x1="${X}" y1="${T+30}" x2="${X}" y2="${H-B}" stroke="${c}" stroke-width="1.25"${isBig(e)?'':' stroke-dasharray="3 3"'} stroke-linecap="round"/><line x1="${X}" y1="${y}" x2="${X+tk}" y2="${y}" stroke="${c}" stroke-width="1.25" stroke-linecap="round"/>`;
+    EL+=`<rect x="${bx}" y="${y-10}" width="${lw}" height="20" rx="5" fill="var(--card)" fill-opacity=".92"/><text x="${tx}" y="${y+4}" text-anchor="${anc}" fill="${c}" font-size="12" font-weight="600">${esc(lab)}</text>`});
   if(!td.length)s+=`<text x="${W/2}" y="${T+(H-T-B)/2+22}" text-anchor="middle" fill="var(--mute)" font-size="12">Pas d'annonce importante</text>`;
   const nx=x(n.getHours()+n.getMinutes()/60);
-  s+=`<line x1="${nx}" y1="${T-8}" x2="${nx}" y2="${T}" stroke="var(--ink)" stroke-width="2"/><line x1="${nx}" y1="${T+30}" x2="${nx}" y2="${H-B}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 3"/><text x="${nx}" y="${T-12}" text-anchor="${nx>W-50?'end':nx<50?'start':'middle'}" fill="var(--ink)" font-weight="700">${pad(n.getHours())}:${pad(n.getMinutes())}</text>`;
+  s+=`<line x1="${nx}" y1="${T-8}" x2="${nx}" y2="${T}" stroke="var(--ink)" stroke-width="2"/><line x1="${nx}" y1="${T+30}" x2="${nx}" y2="${H-B}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 3"/><text x="${nx}" y="${T-12}" text-anchor="${nx>W-50?'end':nx<50?'start':'middle'}" fill="var(--ink)" font-weight="700">${pad(n.getHours())}:${pad(n.getMinutes())}</text>`+EL;
   box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Sessions et annonces de la journée">${s}</svg>`;
 }
 let ro=null;
