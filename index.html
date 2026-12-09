@@ -461,12 +461,12 @@ function sessHtml(){
 }
 /* ---------- suivi des trades en direct : l'appli surveille la case Position sur l'écran partagé ---------- */
 const TR_KEY='trading-track-rect',TR_OPEN='trading-track-open';
-let trk={rect:null,on:false,sig:null,changedAt:0,busy:false,pos:null,flatEq:null,lots:[],group:{open:false,pnl:0,flatEq:null},msg:'',last:0,worker:null,fails:0};
+let trk={stop:null,target:null,rect:null,on:false,sig:null,changedAt:0,busy:false,pos:null,flatEq:null,lots:[],group:{open:false,pnl:0,flatEq:null},msg:'',last:0,worker:null,fails:0};
 try{trk.rect=JSON.parse(localStorage.getItem(TR_KEY)||'null');const l=JSON.parse(localStorage.getItem(TR_OPEN)||'[]');if(Array.isArray(l))trk.lots=l}catch(e){}
 function trackHtml(){
   if(!trk.rect)return `<div class="track"><span><b>Suivi des trades en direct</b> : l'appli note tes trades toute seule.</span><button class="btn soft" id="trSet">Activer</button></div>`;
   const q=lotsQty(),ents=trk.lots.filter(l=>l.entry!=null),avg=ents.length?ents.reduce((a,l)=>a+l.entry*l.qty,0)/ents.reduce((a,l)=>a+l.qty,0):null;
-  const st=trk.pos==null?'lecture en cours…':trk.pos===0?'aucune position':(trk.pos>0?'achat ':'vente ')+Math.abs(trk.pos)+' contrat'+(Math.abs(trk.pos)>1?'s':'')+(avg!=null?(q>1?' · prix moyen ':' à ')+avg.toFixed(2):'')+(trk.group.open&&trk.group.pnl?' · déjà encaissé '+money(trk.group.pnl):'');
+  const st=trk.pos==null?'lecture en cours…':trk.pos===0?'aucune position':(trk.pos>0?'achat ':'vente ')+Math.abs(trk.pos)+' contrat'+(Math.abs(trk.pos)>1?'s':'')+(avg!=null?(q>1?' · prix moyen ':' à ')+avg.toFixed(2):'')+(trk.stop!=null?' · stop '+trk.stop:'')+(trk.target!=null?' · objectif '+trk.target:'')+(trk.group.open&&trk.group.pnl?' · déjà encaissé '+money(trk.group.pnl):'');
   return `<div class="track"><span><span class="recdot" style="background:var(--grn)"></span>Suivi des trades : <b>${esc(st)}</b>${trk.msg?'<br><span class="mute">'+esc(trk.msg)+'</span>':''}</span><button class="link" id="trSet">Régler la zone</button></div>`;
 }
 async function frame(){
@@ -484,15 +484,15 @@ async function trackTick(){
   let sg;try{sg=signature(f)}catch(e){return}
   if(trk.sig&&trk.sig.length===sg.length){let d=0;for(let i=0;i<sg.length;i++)d+=Math.abs(sg[i]-trk.sig[i]);if(d/sg.length>5)trk.changedAt=Date.now()}else if(trk.sig)trk.changedAt=Date.now();
   trk.sig=sg;
-  const due=trk.pos==null&&Date.now()-trk.last>8000;
+  const due=(trk.pos==null&&Date.now()-trk.last>8000)||(trk.lots.length&&Date.now()-trk.last>45000);
   if((trk.changedAt&&Date.now()-trk.changedAt>1500)||due){trk.changedAt=0;await trackRead(f)}
 }
 async function trackRead(f){
   trk.busy=true;trk.last=Date.now();
-  try{const crop=cropCanvas(f,trk.rect,Math.max(1,Math.min(4,240/(trk.rect.w*fw(f))))),full=document.createElement('canvas'),sc=Math.min(1,1600/fw(f));full.width=Math.round(fw(f)*sc);full.height=Math.round(fh(f)*sc);full.getContext('2d').drawImage(f,0,0,full.width,full.height);
+  try{const crop=cropCanvas(f,trk.rect,Math.max(1,Math.min(4,240/(trk.rect.w*fw(f))))),full=document.createElement('canvas'),sc=Math.min(1,1920/fw(f));full.width=Math.round(fw(f)*sc);full.height=Math.round(fh(f)*sc);full.getContext('2d').drawImage(f,0,0,full.width,full.height);
     const r=await fn('read',{images:[{media_type:'image/jpeg',data:b64of(crop)},{media_type:'image/jpeg',data:b64of(full)}]});
     if(r.position==null){trk.fails++;trk.msg=trk.fails>2?'Je n\'arrive pas à lire la case Position : règle la zone.':'';return}
-    trk.fails=0;trk.msg='';applyPos(r.position,r.last,r.equity);
+    trk.fails=0;trk.msg='';applyPos(r.position,r.last,r.equity,r.stop,r.target);
   }catch(e){trk.msg=niceErr(e.message)}
   finally{trk.busy=false;const el=$('sessCard');if(el&&tab==='desk'&&!document.activeElement?.matches('input,textarea,select'))render()}
 }
@@ -505,15 +505,17 @@ function closeLots(n,exit){
   let pnlSum=0,closed=0;
   while(n>0&&trk.lots.length){const l=trk.lots[0],q=Math.min(n,l.qty),sg=l.side==='short'?-1:1,ex=exit!=null?exit:l.entry;
     const pnl=(l.entry!=null&&exit!=null)?Math.round((ex-l.entry)*sg*q*settings().pt*100)/100:null,d=new Date(l.t);
-    put('trades','live_'+l.t+'_'+Date.now()+'_'+closed,{side:l.side,entry:l.entry,exit:ex,stop:null,qty:q,pnl:pnl==null?undefined:pnl,date:ymd(d),time:pad(d.getHours())+':'+pad(d.getMinutes()),ts:Date.now()+closed,note:'Détecté en direct',src:'live'});
+    put('trades','live_'+l.t+'_'+Date.now()+'_'+closed,{side:l.side,entry:l.entry,exit:ex,stop:l.stop??null,qty:q,pnl:pnl==null?undefined:pnl,date:ymd(d),time:pad(d.getHours())+':'+pad(d.getMinutes()),ts:Date.now()+closed,note:'Détecté en direct'+(l.target!=null?' · objectif '+l.target:''),src:'live'});
     if(pnl!=null)pnlSum+=pnl;closed+=q;l.qty-=q;n-=q;if(l.qty<=0)trk.lots.shift()}
   trk.group.pnl+=pnlSum;
   return {closed,pnl:pnlSum};
 }
 const dollars=v=>(v>=0?'plus ':'moins ')+Math.abs(Math.round(v))+' dollars';
-function applyPos(p,last,eq){
+function applyPos(p,last,eq,stop,target){
   trk.pos=p;
   const cur=lotsSigned();
+  // stop et objectif lus sur le graphique : le stop de départ de chaque contrat sert à calculer son R
+  if(p!==0){trk.stop=stop;trk.target=target;trk.lots.forEach(l=>{if(l.stop==null&&stop!=null)l.stop=stop;if(l.target==null&&target!=null)l.target=target});saveOpen()}else{trk.stop=trk.target=null}
   if(p===cur){if(p===0&&eq!=null)trk.flatEq=eq;return}
   const curSide=cur>0?'long':'short',newSide=p>0?'long':'short';
   let said=[];
@@ -526,7 +528,7 @@ function applyPos(p,last,eq){
   const now=lotsSigned();
   if(p!==0&&Math.abs(p)>Math.abs(now)){
     if(!trk.lots.length&&!trk.group.open){trk.group={open:true,pnl:0,flatEq:trk.flatEq}}
-    const add=Math.abs(p)-Math.abs(now);trk.lots.push({side:newSide,qty:add,entry:last,t:Date.now()});
+    const add=Math.abs(p)-Math.abs(now);trk.lots.push({side:newSide,qty:add,entry:last,t:Date.now(),stop:stop??null,target:target??null});
     said.push((add>1?add+' contrats':'Un contrat')+(trk.lots.length>1?' de plus':'')+' en '+(newSide==='long'?'achat':'vente')+(last?' à '+String(last).replace('.',' virgule '):''));
   }
   // retour à plat : bilan de toute la position

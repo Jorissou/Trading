@@ -103,23 +103,24 @@ async function readScreen(images: Img[]) {
   const content: unknown[] = imgs.map((i) => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } }));
   content.push({ type: "text", text: `Image 1 : la case « Position » de la plateforme Tradovate (agrandie). Image 2 : l'écran complet de Tradovate.
 Lis et réponds UNIQUEMENT avec un objet JSON sur une ligne :
-{"position": <nombre de contrats de la case Position, négatif si vendeur (short), 0 si aucune position>, "last": <le prix « Dernier » (last) de l'instrument MES, ou null>, "equity": <le montant « Équité » du compte, ou null>}
+{"position": <nombre de contrats de la case Position, négatif si vendeur (short), 0 si aucune position>, "last": <le prix « Dernier » (last) de l'instrument MES, ou null>, "equity": <le montant « Équité » du compte, ou null>, "stop": <le prix de l'ordre stop loss de la position, lu sur le graphique (ligne d'ordre stop, souvent rouge, avec son prix) ou dans la liste des ordres, ou null>, "target": <le prix de l'ordre take profit / limite de sortie, ou null>}
+Pour stop et target, ne prends que des ordres en attente qui protègent ou ferment la position en cours (pas la ligne de prix actuel, pas les niveaux ou indicateurs tracés). S'il n'y a pas de position ou pas d'ordre visible, mets null.
 Si tu ne peux pas lire la position avec certitude, mets "position": null. N'invente rien.` });
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: MODEL, max_tokens: 200, messages: [{ role: "user", content }] }),
+    body: JSON.stringify({ model: MODEL, max_tokens: 300, messages: [{ role: "user", content }] }),
   });
   const j = await r.json();
   if (!r.ok) throw new Error("IA : " + (j?.error?.message || r.status));
   const text = (j.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
   const m = text.match(/\{[\s\S]*\}/);
-  if (!m) return { position: null, last: null, equity: null };
+  if (!m) return { position: null, last: null, equity: null, stop: null, target: null };
   try {
     const o = JSON.parse(m[0]);
     const p = num(o.position);
-    return { position: p === null ? null : Math.round(p), last: num(o.last), equity: num(o.equity) };
-  } catch { return { position: null, last: null, equity: null }; }
+    return { position: p === null ? null : Math.round(p), last: num(o.last), equity: num(o.equity), stop: num(o.stop), target: num(o.target) };
+  } catch { return { position: null, last: null, equity: null, stop: null, target: null }; }
 }
 
 /* ---------- Notifications ---------- */
