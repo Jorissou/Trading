@@ -363,7 +363,7 @@ const dayName=s=>{const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d
 const until=m=>{if(m<=0)return 'maintenant';const h=Math.floor(m/60),r=m%60;return h?h+' h '+pad(r):r+' min'};
 const DEF_STRAT="MES (micro E-mini S&P 500), scalping en 1 min. Je regarde aussi le 5 min, le 30 min et le 4h.\nIndicateurs : MM20, VWAP, bandes de Bollinger, points pivots, clôture de la veille, POC, plus hauts et plus bas de la veille, de la nuit et de Londres.\nNiveaux pris sur les pivots, la clôture de la veille ou les bougies précédentes.\nRisque : 10 points max par trade en général, 15 au plus. Pas besoin de viser le max de points.\nPerte max par session : 100 à 150 $. Le compte ne doit pas passer sous 24 000 $.";
 const checks=()=>{const c=getDoc('settings','main')?.checks;return Array.isArray(c)?c:DEF_CHECKS};
-const DEF_SET={maxLoss:150,floor:24000,equity:24179.75,pt:5,badSessions:3,strategy:DEF_STRAT};
+const DEF_SET={initialBalance:25000,maxLoss:150,floor:24017,equity:24179.75,pt:5,badSessions:3,strategy:DEF_STRAT};
 /* ---------- solde du compte et perte max par session (recalculée chaque jour) ---------- */
 // solde = solde de départ + somme de tous les trades du journal ; « recaler » le solde ajuste le départ
 const pnlSum=f=>coll('trades').filter(f||(()=>true)).reduce((a,t)=>a+tradeCalc(t).usd,0);
@@ -563,7 +563,9 @@ function trackHtml(){
   if(!trk.rect)return `<div class="track"><span><b>Suivi des trades en direct</b> : l'appli note tes trades toute seule.</span><button class="btn soft" id="trSet">Activer</button></div>`;
   const q=lotsQty(),ents=trk.lots.filter(l=>l.entry!=null),avg=ents.length?ents.reduce((a,l)=>a+l.entry*l.qty,0)/ents.reduce((a,l)=>a+l.qty,0):null;
   const st=trk.pos==null?'lecture en cours…':trk.pos===0?'aucune position':(trk.pos>0?'achat ':'vente ')+Math.abs(trk.pos)+' contrat'+(Math.abs(trk.pos)>1?'s':'')+(avg!=null?(q>1?' · prix moyen ':' à ')+avg.toFixed(2):'')+(trk.stop!=null?' · stop '+trk.stop:'')+(trk.target!=null?' · objectif '+trk.target:'')+(trk.group.open&&trk.group.pnl?' · déjà encaissé '+money(trk.group.pnl):'');
-  return `<div class="track"><span><span class="recdot" style="background:var(--grn)"></span>Suivi des trades : <b>${esc(st)}</b>${trk.msg?'<br><span class="mute">'+esc(trk.msg)+'</span>':''}</span><button class="link" id="trSet">Régler la zone</button></div>`;
+  const lr=trk.lastRead,lt=lr?new Date(lr.at):null;
+  const diag=lr?`Dernière lecture ${pad(lt.getHours())}:${pad(lt.getMinutes())}:${pad(lt.getSeconds())} · position ${lr.pos==null?'illisible':lr.pos}${lr.last!=null?' · prix '+lr.last:''}`:(trk.on?'En attente de la première lecture…':'Suivi arrêté');
+  return `<div class="track"><span><span class="recdot" style="background:var(--grn)"></span>Suivi des trades : <b>${esc(st)}</b><br><span class="mute" style="font-size:12px">${esc(diag)}</span>${trk.msg?'<br><span class="down" style="font-size:13px">'+esc(trk.msg)+'</span>':''}</span><button class="link" id="trSet">Régler la zone</button></div>`;
 }
 async function frame(){
   const tr=capSess.stream&&capSess.stream.getVideoTracks()[0];if(!tr||tr.readyState!=='live')return null;
@@ -587,8 +589,12 @@ async function trackRead(f){
   trk.busy=true;trk.last=Date.now();
   try{const crop=cropCanvas(f,trk.rect,Math.max(1,Math.min(4,240/(trk.rect.w*fw(f))))),full=document.createElement('canvas'),sc=Math.min(1,1920/fw(f));full.width=Math.round(fw(f)*sc);full.height=Math.round(fh(f)*sc);full.getContext('2d').drawImage(f,0,0,full.width,full.height);
     const r=await fn('read',{images:[{media_type:'image/jpeg',data:b64of(crop)},{media_type:'image/jpeg',data:b64of(full)}]});
-    if(r.position==null){trk.fails++;trk.msg=trk.fails>2?'Je n\'arrive pas à lire la case Position : règle la zone.':'';return}
-    trk.fails=0;trk.msg='';applyPos(r.position,r.last,r.equity,r.stop,r.target);
+    if(r.position==null){trk.lastRead={at:Date.now(),pos:null};trk.fails++;trk.msg=trk.fails>2?'Je n\'arrive pas à lire la case Position : règle la zone.':'';return}
+    trk.fails=0;trk.msg='';
+    // une équité lue à plus de 1 000 $ du solde connu est une erreur de lecture : on l'ignore
+    const eq=(r.equity!=null&&Math.abs(r.equity-balance())<1000)?r.equity:null;
+    trk.lastRead={at:Date.now(),pos:r.position,last:r.last,eq};
+    applyPos(r.position,r.last,eq,r.stop,r.target);
   }catch(e){trk.msg=niceErr(e.message)}
   finally{trk.busy=false;const el=$('sessCard');if(el&&tab==='desk'&&!document.activeElement?.matches('input,textarea,select'))render()}
 }
@@ -608,6 +614,9 @@ function closeLots(n,exit){
 }
 const dollars=v=>(v>=0?'plus ':'moins ')+Math.abs(Math.round(v))+' dollars';
 function applyPos(p,last,eq,stop,target){
+  // première lecture de la session : on repart de ce que montre Tradovate (pas de trade fantôme d'une ancienne session)
+  if(trk.first){trk.first=false;if(p===0){trk.lots=[];trk.group={open:false,pnl:0,flatEq:null};saveOpen()}
+    else if(!trk.lots.length||lotsSigned()!==p){trk.lots=[{side:p>0?'long':'short',qty:Math.abs(p),entry:last,t:Date.now(),stop:stop??null,target:target??null}];trk.group={open:true,pnl:0,flatEq:null};saveOpen()}}
   trk.pos=p;
   const cur=lotsSigned();
   // stop et objectif lus sur le graphique : le stop de départ de chaque contrat sert à calculer son R
@@ -636,7 +645,7 @@ function applyPos(p,last,eq,stop,target){
   if(said.length)speak(said.join('. ')+'.');
 }
 function trackStart(){
-  if(!trk.rect||!capSess.stream)return;trk.on=true;trk.sig=null;trk.pos=null;trk.last=0;trk.fails=0;
+  if(!trk.rect||!capSess.stream)return;trk.on=true;trk.first=true;trk.lastRead=null;trk.sig=null;trk.pos=null;trk.last=0;trk.fails=0;
 }
 function trackStop(){trk.on=false;trk.sig=null;trk.pos=null}
 async function calibrate(){
@@ -887,9 +896,9 @@ function journalView(){
     <div class="kp"><span>P&L moyen / trade</span><b class="${(S.avg||0)>=0?'up':'down'}">${S.avg==null?'—':money(S.avg)}</b><small>sur le mois</small></div>
     <div class="kp wr"><span>Win rate</span><div class="wr3"><div><b>${pct(S.wrT)}</b><small>par trade</small></div><div><b>${pct(S.wrD)}</b><small>par jour</small></div><div><b>${pct(S.wrS)}</b><small>par session</small></div></div></div>
   </div>
-  <div class="bgrid"><div class="card balc"><div class="bh"><div><span class="mute" style="font-size:13px">Solde du compte</span><div class="big2">${money(balance())}</div></div><div class="leg"><span><i style="background:var(--acc)"></i>solde</span><span><i style="background:var(--red)"></i>plancher ${money(settings().floor)}</span></div></div><div class="fig bal" id="balFig"></div></div>
+  <div class="bgrid"><div class="card balc"><div class="bh"><div><span class="mute" style="font-size:13px">Solde du compte</span><div class="big2">${money(balance())}</div><div style="font-size:14px">P&L total <b class="${balance()-(settings().initialBalance??25000)>=0?'up':'down'}">${money(balance()-(settings().initialBalance??25000))}</b> <span class="mute">depuis ${money(settings().initialBalance??25000)}</span></div></div><div class="leg"><span><i style="background:var(--acc)"></i>solde</span><span><i style="background:var(--red)"></i>plancher ${money(settings().floor)}</span></div></div><div class="fig bal" id="balFig"></div></div>
   <div class="card rplan"><span class="mute" style="font-size:13px">Perte max par session</span><div class="big2 ${RPj.lim<=0?'down':''}">${money(RPj.lim)}</div>
-    <div class="kv" style="margin-top:8px"><span>Marge au-dessus du plancher</span><b>${money(RPj.buf)}</b><span>Mauvaises sessions à encaisser</span><b><input id="rK" inputmode="numeric" value="${RPj.k}" style="width:4em"></b><span>Plafond par session</span><b><input id="rCap" inputmode="decimal" value="${RPj.cap}" style="width:5.5em"></b><span>Soit par trade (2 trades)</span><b>${money(RPj.trade)} · ${(RPj.trade/settings().pt).toFixed(1).replace('.',',')} pts</b><span>Plancher du compte</span><b><input id="rFloor" inputmode="decimal" value="${settings().floor}" style="width:6.5em"></b></div>
+    <div class="kv" style="margin-top:8px"><span>Marge au-dessus du plancher</span><b>${money(RPj.buf)}</b><span>Mauvaises sessions à encaisser</span><b><input id="rK" inputmode="numeric" value="${RPj.k}" style="width:4em"></b><span>Plafond par session</span><b><input id="rCap" inputmode="decimal" value="${RPj.cap}" style="width:5.5em"></b><span>Soit par trade (2 trades)</span><b>${money(RPj.trade)} · ${(RPj.trade/settings().pt).toFixed(1).replace('.',',')} pts</b><span>Plancher du compte</span><b><input id="rFloor" inputmode="decimal" value="${settings().floor}" style="width:6.5em"></b><span>Capital de départ</span><b><input id="rInit" inputmode="decimal" value="${settings().initialBalance??25000}" style="width:6.5em"></b></div>
     <p class="note">Marge ÷ ${RPj.k} sessions, sans dépasser ${money(RPj.cap)}. Recalculé chaque jour avec ton solde du matin.</p></div></div>
   <div class="card cal"><div class="cg">${['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'].map(x=>`<div class="hd">${x}</div>`).join('')}<div class="hd wkh">Semaine</div>${cells}</div></div>
   <div class="cols" style="margin-top:20px"><div>
@@ -953,6 +962,7 @@ function bindJournal(){
   $('rK').onchange=e=>{const v=parseInt(e.target.value);setS('badSessions',v>=1&&v<=20?v:3)};
   $('rCap').onchange=e=>{const v=dec(e.target.value);setS('maxLoss',v>0?v:150)};
   $('rFloor').onchange=e=>{const v=dec(e.target.value);if(v>0)setS('floor',v)};
+  $('rInit').onchange=e=>{const v=dec(e.target.value);if(v>0)setS('initialBalance',v)};
   if(bro)bro.disconnect();const bf=$('balFig');if(bf){bro=new ResizeObserver(drawBal);bro.observe(bf)}
   $('mPrev').onclick=()=>{jMonth=new Date(jMonth.getFullYear(),jMonth.getMonth()-1,1);render()};
   $('mNext').onclick=()=>{jMonth=new Date(jMonth.getFullYear(),jMonth.getMonth()+1,1);render()};
