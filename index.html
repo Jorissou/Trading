@@ -190,6 +190,43 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
 .meter.g{margin:12px 0 0}.meter.g i{background:var(--grn);transition:width .3s}
 .cklist .check label{font-size:16px;padding:14px 0}
 @media(max-width:480px){.tabs{gap:2px}.tabs button{font-size:12.5px;padding:10px 2px;gap:4px;flex-direction:column;min-height:56px}.tabs svg{width:17px;height:17px}}
+.jhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.mnav{display:flex;align-items:center;gap:8px}
+.mnav{flex-wrap:wrap}.mnav .mt{margin:0;min-width:8.5em;text-align:center;font-size:22px;display:block}
+@media(max-width:520px){.mnav .mt{min-width:0;flex:1;font-size:20px}.jhead{display:block}.mnav{flex-wrap:nowrap}#mToday{padding:8px 2px}}
+.mnav .mt::first-letter{text-transform:uppercase}
+.btn.ico{width:44px;padding:0;font-size:22px;line-height:1}
+.kpis{display:grid;grid-template-columns:1.3fr 1fr 1fr 2.2fr;gap:10px;margin-bottom:14px}
+.wr3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:2px}.wr3>div{display:flex;flex-direction:column}
+.kp{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.kp span{font-size:13px;color:var(--mute)}.kp small{font-size:12px;color:var(--mute)}
+.kp b{font:600 22px "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kp.big b{font-size:28px}
+@media(max-width:960px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kp.big,.kp.wr{grid-column:1/-1}}
+@media(max-width:520px){.kp b{font-size:20px}}
+.cal{padding:10px}
+.cg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr)) minmax(0,1.05fr);gap:6px}
+.hd{font-size:12px;color:var(--mute);text-align:center;padding:2px 0 4px;font-weight:600}
+.cd{border:1px solid var(--line);background:var(--card);border-radius:10px;min-height:78px;padding:6px 7px;text-align:left;display:flex;flex-direction:column;gap:1px;color:var(--ink);cursor:pointer;font:inherit}
+.cd:hover{border-color:var(--acc)}
+.cd .dn{font-size:12px;color:var(--mute);font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.cd b{font:600 15px "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap;margin-top:auto}
+.cd small{font-size:11px;color:var(--mute);white-space:nowrap}
+.cd.pos{background:var(--grnbg);border-color:color-mix(in srgb,var(--grn) 35%,transparent)}.cd.pos b{color:var(--grn)}
+.cd.neg{background:var(--redbg);border-color:color-mix(in srgb,var(--red) 35%,transparent)}.cd.neg b{color:var(--red)}
+.cd.out{opacity:.35}
+.cd.tod .dn{color:var(--acc)}
+.cd.sel{outline:2px solid var(--acc);outline-offset:1px}
+.cam{display:inline-block;width:12px;height:9px;border-radius:2px;background:var(--mute);position:relative;opacity:.8}
+.cam::after{content:"";position:absolute;left:4px;top:2.5px;width:4px;height:4px;border-radius:50%;background:var(--card)}
+.wk{border-radius:10px;background:var(--bg);padding:6px 8px;display:flex;flex-direction:column;gap:1px;min-height:78px}
+.wk span{font-size:12px;color:var(--mute);font-weight:600}.wk b{font:600 15px "Space Grotesk",sans-serif;margin-top:auto;white-space:nowrap}.wk small{font-size:11px;color:var(--mute)}
+.wk.pos b{color:var(--grn)}.wk.neg b{color:var(--red)}
+@media(max-width:700px){.cg{grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.wkh{display:none}.wk{grid-column:1/-1;flex-direction:row;align-items:center;gap:10px;min-height:0;padding:5px 10px;margin-bottom:4px}.wk b{margin:0 0 0 auto}.cd{min-height:58px;padding:4px;border-radius:8px}.cd b{font-size:11.5px}.cd small{display:none}.cal{padding:6px}}
+.dstat{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.dstat span{display:block;font-size:12px;color:var(--mute)}.dstat b{font:600 18px "Space Grotesk",sans-serif;white-space:nowrap}
+@media(max-width:520px){.dstat{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.sesh{margin-top:14px;padding:8px 0 2px;border-top:1px solid var(--line);font-size:14px;color:var(--mute);font-weight:600}
 .autoread{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);margin-left:auto}
 .autoread input{width:20px;height:20px;accent-color:var(--acc)}
 .ask{display:grid;grid-template-columns:minmax(0,1fr) max-content max-content;gap:8px;margin-top:12px}
@@ -597,6 +634,7 @@ async function grab(label){
 }
 function stopSess(){clearInterval(capSess.timer);if(capSess.worker)capSess.worker.terminate();trackStop();if(capSess.stream)capSess.stream.getTracks().forEach(t=>t.stop());capSess={stream:null,video:null,end:0,timer:null,worker:null}}
 async function endSess(auto){
+  if(capSess.sid){const r=getDoc('sessions',capSess.sid);if(r)put('sessions',capSess.sid,{...r,end:Date.now()})}
   try{await grab(auto?'Session terminée : capture enregistrée':'Capture de fin de session enregistrée');if(voiceOn||auto)speak('Session terminée. Ta capture d\'écran est enregistrée.')}
   catch(e){capMsg=niceErr(e.message)}
   stopSess();render();
@@ -605,7 +643,7 @@ async function startSess(){
   const len=+$('sessLen').value||120;put('settings','main',{...settings(),sessionMin:len});capMsg='';
   try{const st=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:1},audio:false});
     const v=document.createElement('video');v.muted=true;v.playsInline=true;v.srcObject=st;await v.play();
-    capSess={stream:st,video:v,end:Date.now()+len*60000,timer:null};
+    capSess={stream:st,video:v,end:Date.now()+len*60000,timer:null,sid:'s'+Date.now()};put('sessions',capSess.sid,{date:today(),start:Date.now(),end:capSess.end});
     st.getVideoTracks()[0].addEventListener('ended',()=>{if(capSess.stream===st){capMsg='Le partage d\'écran a été arrêté : la capture de fin ne pourra pas se faire.';stopSess();render()}});
     // minuteur dans un worker : il continue à battre même quand l'appli est derrière Tradovate
     let n=0;const w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),1000)'],{type:'text/javascript'})));capSess.worker=w;
@@ -624,7 +662,7 @@ function bindSess(){
     try{const url=URL.createObjectURL(file),img=await new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ko;i.src=url});await saveCapture(await toJpeg(img,img.naturalWidth,img.naturalHeight));URL.revokeObjectURL(url)}catch(x){capMsg=niceErr(x.message)}render()};
 }
 async function loadCaps(){
-  try{const r=await storage('object/list/'+BUCKET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefix:session.user.id+'/',limit:60,sortBy:{column:'name',order:'desc'}})});
+  try{const r=await storage('object/list/'+BUCKET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefix:session.user.id+'/',limit:500,sortBy:{column:'name',order:'desc'}})});
     caps=(await r.json()).filter(o=>o.name&&/\.jpe?g$|\.png$|\.webp$/i.test(o.name)).map(o=>o.name)}catch(e){caps=[]}
   if(tab==='journal')render();
 }
@@ -751,15 +789,62 @@ function bindCoach(){
 }
 
 /* ---------- vue Journal ---------- */
+/* ---------- journal : calendrier du mois, statistiques, détail du jour ---------- */
+let jMonth=(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1)})(),jDay=today();
+const MOIS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+const tMin=t=>mins(t.time)??(t.ts?new Date(t.ts).getHours()*60+new Date(t.ts).getMinutes():0);
+// une « session » = la session lancée dans l'appli ; sinon, des trades du même jour sans pause de plus de 2 h
+function sessionsOf(list){
+  const byDay={};list.forEach(t=>(byDay[t.date]=byDay[t.date]||[]).push(t));
+  const rec=coll('sessions'),out=[];
+  for(const [d,ts] of Object.entries(byDay)){
+    const wins=rec.filter(x=>x.date===d).map(x=>{const a=new Date(x.start),b=new Date(x.end||x.start);return {a:a.getHours()*60+a.getMinutes()-10,b:b.getHours()*60+b.getMinutes()+10,ts:[]}});
+    const rest=[];ts.slice().sort((a,b)=>tMin(a)-tMin(b)).forEach(t=>{const m=tMin(t),w=wins.find(w=>m>=w.a&&m<=w.b);w?w.ts.push(t):rest.push(t)});
+    wins.forEach(w=>{if(w.ts.length)out.push(w.ts)});
+    let g=[];rest.forEach(t=>{if(g.length&&tMin(t)-tMin(g[g.length-1])>120){out.push(g);g=[]}g.push(t)});if(g.length)out.push(g);
+  }
+  return out;
+}
+function statsOf(list){
+  const pl=list.map(t=>tradeCalc(t).usd),n=pl.length,wins=pl.filter(v=>v>0).length,gain=pl.filter(v=>v>0).reduce((a,v)=>a+v,0),loss=-pl.filter(v=>v<0).reduce((a,v)=>a+v,0),net=gain-loss;
+  const days={};list.forEach(t=>{days[t.date]=(days[t.date]||0)+tradeCalc(t).usd});const dv=Object.values(days);
+  const ss=sessionsOf(list).map(g=>g.reduce((a,t)=>a+tradeCalc(t).usd,0));
+  return {n,net,pf:loss>0?gain/loss:null,avg:n?net/n:null,wrT:n?wins/n:null,wrD:dv.length?dv.filter(v=>v>0).length/dv.length:null,nD:dv.length,wrS:ss.length?ss.filter(v=>v>0).length/ss.length:null,nS:ss.length};
+}
+const pct=v=>v==null?'—':Math.round(v*100)+' %';
+const short$=v=>(v>0?'+':v<0?'−':'')+Math.abs(v).toLocaleString('fr-FR',{maximumFractionDigits:Math.abs(v)>=1000?0:0})+' $';
+function tradeLi(t){const k=tradeCalc(t);return `<li><div><div class="a">${t.side==='short'?'Vente':'Achat'} · ${esc(t.entry)} → ${esc(t.exit)}${t.qty>1?' · '+t.qty+' contrats':''}</div><div class="b">${t.time?esc(t.time)+' · ':''}${t.src==='tradovate'?'Tradovate · ':t.src==='live'?'en direct · ':''}${t.stop!=null&&t.stop!==''?'stop '+esc(t.stop)+' · ':''}${k.pts>=0?'+':''}${k.pts.toFixed(2).replace('.',',')} pts${k.r!=null?' · '+k.r.toFixed(1).replace('.',',')+' R':''}</div></div><div class="p ${k.usd>=0?'up':'down'}">${money(k.usd)}</div><div class="x"><span class="b">${esc(t.note||'')}</span><button class="del" data-del="${esc(t.id)}">Supprimer</button></div></li>`}
 function journalView(){
-  const ts=tradesSorted(),c=ts.map(tradeCalc),n=ts.length,w=c.filter(x=>x.pts>0).length,tot=c.reduce((a,x)=>a+x.usd,0),withR=c.filter(x=>x.r!=null),avgR=withR.length?withR.reduce((a,x)=>a+x.r,0)/withR.length:0;
-  return `<div class="stats"><div><span>Trades</span><b>${n}</b></div><div><span>Gagnants</span><b>${n?Math.round(w/n*100):0} %</b></div><div><span>R moyen</span><b class="${avgR>=0?'up':'down'}">${withR.length?avgR.toFixed(2).replace('.',','):'—'}</b></div><div><span>Total</span><b class="${tot>=0?'up':'down'}">${money(tot)}</b></div></div>
+  const y=jMonth.getFullYear(),mo=jMonth.getMonth(),key=y+'-'+pad(mo+1);
+  const all=tradesSorted(),month=all.filter(t=>String(t.date).startsWith(key)),S=statsOf(month);
+  const byDay={};month.forEach(t=>(byDay[t.date]=byDay[t.date]||[]).push(t));
+  const capDays=new Set((caps||[]).map(n=>n.slice(0,10)));
+  const first=new Date(y,mo,1),start=new Date(y,mo,1-((first.getDay()+6)%7)),last=new Date(y,mo+1,0),end=new Date(y,mo+1,(7-last.getDay())%7);
+  let cells='',weeks=[],d=new Date(start),wk=null;
+  while(d<=end){
+    const k=ymd(d),inM=d.getMonth()===mo,ts=byDay[k]||[],net=ts.reduce((a,t)=>a+tradeCalc(t).usd,0);
+    if((d.getDay()+6)%7===0){wk={n:0,net:0,from:k};weeks.push(wk)}
+    if(inM){wk.n+=ts.length;wk.net+=net}
+    cells+=`<button class="cd${inM?'':' out'}${ts.length?(net>0?' pos':net<0?' neg':' be'):''}${k===today()?' tod':''}${k===jDay?' sel':''}" data-day="${k}" ${inM?'':'tabindex="-1"'}><span class="dn">${d.getDate()}${capDays.has(k)?'<i class="cam" title="Capture"></i>':''}</span>${ts.length?`<b>${short$(net)}</b><small>${ts.length} trade${ts.length>1?'s':''}</small>`:''}</button>`;
+    if((d.getDay()+6)%7===6){const w=weeks[weeks.length-1];cells+=`<div class="wk${w.n?(w.net>=0?' pos':' neg'):''}"><span>Sem. ${weeks.length}</span>${w.n?`<b>${short$(w.net)}</b><small>${w.n} trade${w.n>1?'s':''}</small>`:'<small>—</small>'}</div>`}
+    d.setDate(d.getDate()+1);
+  }
+  const dts=(all.filter(t=>t.date===jDay)).sort((a,b)=>tMin(a)-tMin(b)),DS=statsOf(dts),dcaps=(caps||[]).filter(n=>n.startsWith(jDay)),dSess=sessionsOf(dts);
+  return `<div class="jhead"><div class="mnav"><button class="btn ghost ico" id="mPrev" aria-label="Mois précédent">‹</button><h2 class="mt">${MOIS[mo]} ${y}</h2><button class="btn ghost ico" id="mNext" aria-label="Mois suivant">›</button><button class="link" id="mToday">Aujourd'hui</button></div></div>
+  <div class="kpis">
+    <div class="kp big"><span>Net P&L du mois</span><b class="${S.net>=0?'up':'down'}">${money(S.net)}</b><small>${S.n} trade${S.n>1?'s':''} · ${S.nD} jour${S.nD>1?'s':''} tradé${S.nD>1?'s':''}</small></div>
+    <div class="kp"><span>Profit factor</span><b class="${S.pf==null?'':S.pf>=1?'up':'down'}">${S.pf==null?'—':S.pf.toFixed(2).replace('.',',')}</b><small>gains ÷ pertes</small></div>
+    <div class="kp"><span>P&L moyen / trade</span><b class="${(S.avg||0)>=0?'up':'down'}">${S.avg==null?'—':money(S.avg)}</b><small>sur le mois</small></div>
+    <div class="kp wr"><span>Win rate</span><div class="wr3"><div><b>${pct(S.wrT)}</b><small>par trade</small></div><div><b>${pct(S.wrD)}</b><small>par jour</small></div><div><b>${pct(S.wrS)}</b><small>par session</small></div></div></div>
+  </div>
+  <div class="card cal"><div class="cg">${['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'].map(x=>`<div class="hd">${x}</div>`).join('')}<div class="hd wkh">Semaine</div>${cells}</div></div>
   <div class="cols" style="margin-top:20px"><div>
-    <h2>Captures de session <small>${caps?caps.length:''}</small></h2>
-    <div class="card" style="margin-bottom:6px">${caps===null?'<p class="empty">Chargement…</p>':caps.length?`<div class="caps">${caps.map(n=>`<figure><img data-cap="${esc(n)}" alt="Capture du ${esc(capLabel(n))}"><figcaption><span>${esc(capLabel(n))}</span><button class="del" data-capdel="${esc(n)}">Supprimer</button></figcaption></figure>`).join('')}</div>`:'<p class="empty">Aucune capture pour l\'instant. Lance ta session depuis l\'onglet Desk : la capture de fin s\'enregistre ici.</p>'}</div>
-    <h2>Historique</h2>
-    <div class="card tight">${n?'<ul class="trades">'+ts.map(t=>{const k=tradeCalc(t);return `<li><div><div class="a">${t.side==='short'?'Vente':'Achat'} · ${esc(t.entry)} → ${esc(t.exit)}${t.qty>1?' · '+t.qty+' contrats':''}</div><div class="b">${esc(dayName(t.date))} ${t.src==='tradovate'?' · Tradovate':t.src==='live'?' · en direct':''} · ${t.stop!=null&&t.stop!==''?'stop '+esc(t.stop)+' · ':''}${k.pts>=0?'+':''}${k.pts.toFixed(2).replace('.',',')} pts${k.r!=null?' · '+k.r.toFixed(1).replace('.',',')+' R':''}${t.time?' · '+esc(t.time):''}</div></div><div class="p ${k.usd>=0?'up':'down'}">${money(k.usd)}</div><div class="x"><span class="b">${esc(t.note||'')}</span><button class="del" data-del="${esc(t.id)}">Supprimer</button></div></li>`}).join('')+'</ul>':'<p class="empty">Aucun trade pour l\'instant. Ajoute ton premier à droite.</p>'}</div>
-  </div><div class="side first">
+    <h2>${esc(dayName(jDay))} <small>${dts.length?dts.length+' trade'+(dts.length>1?'s':''):''}</small></h2>
+    <div class="card">${dts.length?`<div class="dstat"><div><span>Net du jour</span><b class="${DS.net>=0?'up':'down'}">${money(DS.net)}</b></div><div><span>Win rate</span><b>${pct(DS.wrT)}</b></div><div><span>Profit factor</span><b>${DS.pf==null?'—':DS.pf.toFixed(2).replace('.',',')}</b></div><div><span>Sessions</span><b>${dSess.length}</b></div></div>`:''}
+      ${dcaps.length?`<div class="caps" style="margin:${dts.length?'14px':'0'} 0 4px">${dcaps.map(n=>`<figure><img data-cap="${esc(n)}" alt="Capture du ${esc(capLabel(n))}"><figcaption><span>${esc(n.slice(11,16).replace('-',':'))}</span><button class="del" data-capdel="${esc(n)}">Supprimer</button></figcaption></figure>`).join('')}</div>`:''}
+      ${dts.length?(dSess.length>1?dSess.map((g,i)=>`<div class="sesh">Session ${i+1} · ${esc(g[0].time||'')} · <b class="${g.reduce((a,t)=>a+tradeCalc(t).usd,0)>=0?'up':'down'}">${money(g.reduce((a,t)=>a+tradeCalc(t).usd,0))}</b></div><ul class="trades">${g.map(tradeLi).join('')}</ul>`).join(''):'<ul class="trades">'+dts.map(tradeLi).join('')+'</ul>'):`<p class="empty">${dcaps.length?'Aucun trade enregistré ce jour-là.':'Aucun trade ni capture ce jour-là.'}</p>`}
+    </div>
+  </div><div class="side">
     <h2>Importer de Tradovate</h2>
     <div class="card">
       <label class="drop" for="csvIn" style="margin-top:0"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg><b>Déposer le fichier Performance (CSV)</b><span style="font-size:13px">Tes trades s'ajoutent seuls, sans doublons</span></label>
@@ -767,9 +852,10 @@ function journalView(){
       <p class="msg${csvNote.ok?' ok':''}" id="csvMsg">${esc(csvNote.t)}</p>
       <details class="note"><summary>Où trouver ce fichier dans Tradovate ?</summary>Dans Tradovate, ouvre le menu (les trois traits), puis <b>Rapports du compte</b> (Account Reports), onglet <b>Performance</b>. Choisis la date de ta session, puis clique sur <b>Télécharger</b> (Download) pour obtenir le fichier CSV. Dépose-le ici.</details>
     </div>
-    <h2>Nouveau trade</h2>
+    <h2>Ajouter un trade</h2>
     <form class="card" id="tf">
       <div class="side2"><button type="button" class="l" aria-pressed="${tSide==='long'}" data-side="long">Achat</button><button type="button" class="s" aria-pressed="${tSide==='short'}" data-side="short">Vente</button></div>
+      <div class="grid5"><label class="f">Jour<input id="tD" type="date" value="${esc(jDay)}" required></label><label class="f">Heure<input id="tH" type="time" value="${pad(new Date().getHours())}:${pad(new Date().getMinutes())}"></label></div>
       <div class="grid5"><label class="f">Entrée<input id="tE" inputmode="decimal" required></label><label class="f">Stop<input id="tS" inputmode="decimal" required></label><label class="f">Sortie<input id="tX" inputmode="decimal" required></label><label class="f">Contrats<input id="tQ" inputmode="numeric" value="1"></label></div>
       <label class="f">Note : setup, émotion, erreur<input id="tN"></label>
       <div class="preview" id="tP">Remplis l'entrée, le stop et la sortie.</div>
@@ -809,6 +895,10 @@ function importTradovate(text){
 }
 function bindJournal(){
   if(caps===null)loadCaps();
+  $('mPrev').onclick=()=>{jMonth=new Date(jMonth.getFullYear(),jMonth.getMonth()-1,1);render()};
+  $('mNext').onclick=()=>{jMonth=new Date(jMonth.getFullYear(),jMonth.getMonth()+1,1);render()};
+  $('mToday').onclick=()=>{const d=new Date();jMonth=new Date(d.getFullYear(),d.getMonth(),1);jDay=today();render()};
+  document.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{jDay=b.dataset.day;const [y,m]=jDay.split('-').map(Number);if(m-1!==jMonth.getMonth())jMonth=new Date(y,m-1,1);render();const h=document.querySelector('.cols h2');if(h&&innerWidth<820)h.scrollIntoView({behavior:'smooth',block:'start'})});
   document.querySelectorAll('[data-cap]').forEach(im=>{capImg(im.dataset.cap,im);im.onclick=()=>{if(im.src){$('zoomImg').src=im.src;$('zoom').classList.add('on')}}});
   document.querySelectorAll('[data-capdel]').forEach(b=>b.onclick=async()=>{if(!b.classList.contains('armed')){b.classList.add('armed');b.textContent='Confirmer';setTimeout(()=>{if(b.isConnected){b.classList.remove('armed');b.textContent='Supprimer'}},3000);return}
     try{await storage('object/'+BUCKET+'/'+session.user.id+'/'+b.dataset.capdel,{method:'DELETE'});caps=caps.filter(n=>n!==b.dataset.capdel)}catch(e){}render()});
@@ -821,9 +911,9 @@ function bindJournal(){
     if([t.entry,t.stop,t.exit].some(isNaN)){$('tP').textContent='Remplis l\'entrée, le stop et la sortie.';return}
     const k=tradeCalc(t),risk=Math.abs(t.entry-t.stop);$('tP').innerHTML=`Risque ${risk.toFixed(2).replace('.',',')} pts${risk>15?' <b class="down">(au-dessus de 15 pts)</b>':''} · résultat <b class="${k.usd>=0?'up':'down'}">${money(k.usd)}</b> · ${k.r.toFixed(1).replace('.',',')} R`};
   ['tE','tS','tX','tQ'].forEach(i=>$(i).oninput=prev);
-  $('tf').onsubmit=e=>{e.preventDefault();const t={side:tSide,entry:dec($('tE').value),stop:dec($('tS').value),exit:dec($('tX').value),qty:Math.max(1,parseInt($('tQ').value)||1),note:$('tN').value.trim(),date:today(),ts:Date.now()};
+  $('tf').onsubmit=e=>{e.preventDefault();const t={side:tSide,entry:dec($('tE').value),stop:dec($('tS').value),exit:dec($('tX').value),qty:Math.max(1,parseInt($('tQ').value)||1),note:$('tN').value.trim(),date:$('tD').value||jDay,time:$('tH').value||'',ts:Date.now()};
     if([t.entry,t.stop,t.exit].some(isNaN)){$('tMsg').textContent='Entrée, stop et sortie doivent être des nombres.';return}
-    put('trades','t'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),t);render()};
+    put('trades','t'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),t);jDay=t.date;render()};
   document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{if(b.classList.contains('armed')){drop('trades',b.dataset.del);render()}else{b.classList.add('armed');b.textContent='Confirmer';setTimeout(()=>{b.classList.remove('armed');b.textContent='Supprimer'},3000)}});
 }
 
