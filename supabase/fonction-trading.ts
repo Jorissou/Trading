@@ -40,11 +40,14 @@ async function coach(system: string, messages: Msg[], images: Img[]) {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: MODEL, max_tokens: 2500, system: String(system || "").slice(0, 12000), messages: msgs }),
+    body: JSON.stringify({ model: MODEL, max_tokens: 6000, system: String(system || "").slice(0, 12000), messages: msgs }),
   });
   const j = await r.json();
   if (!r.ok) throw new Error("IA : " + (j?.error?.message || r.status));
-  return (j.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
+  const text = (j.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
+  console.log("coach", JSON.stringify({ stop: j.stop_reason, len: text.length, imgs: imgs.length, start: text.slice(0, 80) }));
+  if (!text.trim()) throw new Error("IA : réponse vide (" + (j.stop_reason || "inconnu") + ")");
+  return text;
 }
 
 /* ---------- Chiffres publiés : Claude va chercher le résultat d'une annonce juste après sa sortie ---------- */
