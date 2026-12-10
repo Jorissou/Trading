@@ -552,8 +552,8 @@ function sessHtml(){
   const len=+(settings().sessionMin||120);
   if(capSess.stream){const left=Math.max(0,Math.round((capSess.end-Date.now())/60000));
     return `<p><span class="recdot"></span><b>Session en cours</b> · fin à ${hm(capSess.end)}</p><div class="big2" id="sessLeft">reste ${until(left)}</div><p class="note" style="margin-top:2px">À la fin, l'appli prend une capture de ton écran et l'enregistre dans le Journal.</p><div class="row"><button class="btn soft" id="capNow">Capture maintenant</button><button class="btn" id="sessEnd">Terminer la session</button></div>${trackHtml()}<p class="msg ok" id="capMsg">${esc(capMsg)}</p>`}
-  if(CAN_CAP)return `<p>Lance ta session : à la fin, l'appli fait une <b>capture de ton écran Tradovate</b> et l'enregistre toute seule.</p><div class="row"><select id="sessLen" aria-label="Durée de la session">${[60,90,120,150,180].map(m=>`<option value="${m}" ${m===len?'selected':''}>${until(m)}</option>`).join('')}</select><button class="btn" id="sessGo">Démarrer ma session</button></div><p class="note">Ton navigateur te demandera quelle fenêtre partager : choisis Tradovate.</p><p class="msg ok" id="capMsg">${esc(capMsg)}</p>`;
-  return `<p>Sur téléphone, prends une capture d'écran normale de Tradovate, puis ajoute-la ici. Sur ton PC, la capture se fait toute seule à la fin de ta session.</p><div class="row"><label class="btn soft" for="capFile" style="display:inline-flex;align-items:center">Ajouter une capture</label><input type="file" id="capFile" accept="image/*" hidden></div><p class="msg ok" id="capMsg">${esc(capMsg)}</p>`;
+  if(CAN_CAP)return `<p>Lance ta session : à la fin, l'appli fait une <b>capture de ton écran Tradovate</b> et l'enregistre toute seule.</p><div class="row"><select id="sessLen" aria-label="Durée de la session">${[60,90,120,150,180].map(m=>`<option value="${m}" ${m===len?'selected':''}>${until(m)}</option>`).join('')}</select><button class="btn" id="sessGo">Démarrer ma session</button></div><p class="note">Ton navigateur te demandera quelle fenêtre partager : choisis Tradovate. Tu peux aussi coller une capture ici avec <b>Ctrl + V</b>.</p><p class="msg ok" id="capMsg">${esc(capMsg)}</p>`;
+  return `<p>Sur téléphone, prends une capture d'écran normale de Tradovate, puis ajoute-la ici. Sur ton PC, la capture se fait toute seule à la fin de ta session.</p><div class="row"><label class="btn soft" for="capFile" style="display:inline-flex;align-items:center">Ajouter une capture</label><input type="file" id="capFile" accept="image/*" hidden>${pasteBtn('pasteS','Coller')}</div><p class="msg ok" id="capMsg">${esc(capMsg)}</p>`;
 }
 /* ---------- suivi des trades en direct : l'appli surveille la case Position sur l'écran partagé ---------- */
 const TR_KEY='trading-track-rect',TR_OPEN='trading-track-open';
@@ -661,10 +661,10 @@ async function calibrate(){
   $('calOk').onclick=()=>{trk.rect=r;try{localStorage.setItem(TR_KEY,JSON.stringify(r))}catch(e){}$('calib').classList.remove('on');trackStart();render();if(voiceOn)speak('Suivi des trades activé.')};
 }
 async function storage(path,opt){await fresh();const r=await fetch(CFG.url+'/storage/v1/'+path,{...opt,headers:{apikey:CFG.anonKey,Authorization:'Bearer '+session.access_token,...(opt&&opt.headers||{})}});if(!r.ok)throw new Error('Stockage '+r.status+' : '+(await r.text()).slice(0,120));return r}
-async function saveCapture(blob,label){
-  const d=new Date(),name=ymd(d)+'_'+pad(d.getHours())+'-'+pad(d.getMinutes())+'-'+pad(d.getSeconds())+'.jpg';
+async function saveCapture(blob,label,day){
+  const d=new Date(),name=(day||ymd(d))+'_'+pad(d.getHours())+'-'+pad(d.getMinutes())+'-'+pad(d.getSeconds())+'.jpg';
   await storage('object/'+BUCKET+'/'+session.user.id+'/'+name,{method:'POST',headers:{'Content-Type':'image/jpeg'},body:blob});
-  caps=null;capMsg=(label||'Capture enregistrée')+' à '+hm(d)+'. Tu la retrouves dans le Journal.';
+  caps=null;capMsg=(label||'Capture enregistrée')+(day&&day!==ymd(d)?' pour le '+dayName(day):' à '+hm(d))+'. Tu la retrouves dans le Journal.';
 }
 const toJpeg=(src,w,h)=>new Promise(ok=>{const sc=Math.min(1,1920/w),c=document.createElement('canvas');c.width=Math.round(w*sc);c.height=Math.round(h*sc);c.getContext('2d').drawImage(src,0,0,c.width,c.height);c.toBlob(ok,'image/jpeg',.88)});
 async function grab(label){
@@ -699,9 +699,32 @@ function bindSess(){
   const n=$('capNow');if(n)n.onclick=async()=>{try{await grab('Capture enregistrée')}catch(e){capMsg=niceErr(e.message)}render()};
   const e=$('sessEnd');if(e)e.onclick=()=>endSess(false);
   const ts=$('trSet');if(ts)ts.onclick=calibrate;
+  const ps=$('pasteS');if(ps)ps.onclick=pasteClipboard;
   const f=$('capFile');if(f)f.onchange=async ev=>{const file=ev.target.files[0];if(!file)return;capMsg='Envoi…';render();
     try{const url=URL.createObjectURL(file),img=await new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ko;i.src=url});await saveCapture(await toJpeg(img,img.naturalWidth,img.naturalHeight));URL.revokeObjectURL(url)}catch(x){capMsg=niceErr(x.message)}render()};
 }
+/* ---------- coller une capture (Ctrl+V ou bouton « Coller ») ---------- */
+async function imgToJpeg(file){const url=URL.createObjectURL(file);try{const img=await new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ko;i.src=url});return await toJpeg(img,img.naturalWidth,img.naturalHeight)}finally{URL.revokeObjectURL(url)}}
+async function addImages(files){
+  files=files.filter(f=>f&&/^image\//.test(f.type));if(!files.length)return false;
+  if(tab==='coach'){for(const f of files.slice(0,5-shots.length)){try{shots.push(await shrink(f))}catch(x){coachErr='Une image n\'a pas pu être lue.'}}if(shots.length>=5)coachErr='5 captures maximum.';render();return true}
+  if(!session)return false;
+  const day=tab==='journal'?jDay:null;capMsg='Envoi…';render();
+  try{for(const f of files)await saveCapture(await imgToJpeg(f),'Capture collée',day)}catch(x){capMsg=niceErr(x.message)}
+  if(tab==='journal'){caps=null;await loadCaps()}render();return true;
+}
+async function pasteClipboard(){
+  try{const items=await navigator.clipboard.read(),files=[];
+    for(const it of items){const t=it.types.find(x=>/^image\//.test(x));if(t){const b=await it.getType(t);files.push(new File([b],'capture.'+t.split('/')[1],{type:t}))}}
+    if(!(await addImages(files))){capMsg=coachErr='Il n\'y a pas d\'image dans le presse-papiers. Fais une capture (Win + Maj + S), puis recommence.';render()}}
+  catch(e){capMsg=coachErr='Le navigateur bloque l\'accès au presse-papiers : utilise Ctrl + V à la place.';render()}
+}
+document.addEventListener('paste',e=>{
+  const files=[...(e.clipboardData?.items||[])].filter(i=>i.kind==='file'&&/^image\//.test(i.type)).map(i=>i.getAsFile());
+  if(!files.length)return;e.preventDefault();addImages(files);
+});
+const PASTE_OK=!!(navigator.clipboard&&navigator.clipboard.read);
+const pasteBtn=(id,label)=>PASTE_OK?`<button type="button" class="btn ghost" id="${id}">${label||'Coller une capture'}</button>`:'';
 async function loadCaps(){
   try{const r=await storage('object/list/'+BUCKET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefix:session.user.id+'/',limit:500,sortBy:{column:'name',order:'desc'}})});
     caps=(await r.json()).filter(o=>o.name&&/\.jpe?g$|\.png$|\.webp$/i.test(o.name)).map(o=>o.name)}catch(e){caps=[]}
@@ -727,7 +750,7 @@ function coachView(){
   return `<div class="cols"><div>
     <h2>Ton plan</h2>
     <div class="card">
-      <label class="drop" for="shotIn"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg><b>Ajouter des captures d'écran</b><span style="font-size:13px">1 min, 30 min, 4h… jusqu'à 5 images</span></label>
+      <label class="drop" for="shotIn"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg><b>Ajouter des captures d'écran</b><span style="font-size:13px">1 min, 30 min, 4h… jusqu'à 5 images · ou <b>Ctrl + V</b> pour coller</span></label>${PASTE_OK?'<div class="row" style="margin-top:8px">'+pasteBtn('pasteC')+'</div>':''}
       <input type="file" id="shotIn" accept="image/*" multiple hidden>
       <div class="thumbs" id="thumbs">${shots.map((s,i)=>`<div><img src="data:image/jpeg;base64,${s.data}" alt="Capture ${i+1}"><button data-rm="${i}" aria-label="Retirer">×</button></div>`).join('')}</div>
       <label class="f">Mon plan pour la session<textarea id="plan" placeholder="Ex. : acheter la zone 7345-7355 au retour sur le VWAP, stop sous le VWAP à 7338, objectif plus haut du jour 7379.">${esc(getDoc('drafts','plan')?.text||'')}</textarea></label>
@@ -812,6 +835,7 @@ function dictate(btn,field,after){
   try{r.start();rec=r;btn.classList.add('on');if(lab&&old)lab.textContent='J\'écoute… touche pour arrêter'}catch(e){msg('Impossible de lancer la dictée.')}
 }
 function bindCoach(){
+  const pc=$('pasteC');if(pc)pc.onclick=pasteClipboard;
   $('shotIn').onchange=async e=>{const fs=[...e.target.files].slice(0,5-shots.length);for(const f of fs){try{shots.push(await shrink(f))}catch(x){coachErr='Une image n\'a pas pu être lue.'}}render()};
   $('thumbs').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{shots.splice(+b.dataset.rm,1);render()});
   $('plan').oninput=e=>{clearTimeout(planT);const v=e.target.value;planT=setTimeout(()=>put('drafts','plan',{text:v}),700)};
@@ -903,6 +927,7 @@ function journalView(){
   <div class="card cal"><div class="cg">${['Lun','Mar','Mer','Jeu','Ven','Sam','Dim'].map(x=>`<div class="hd">${x}</div>`).join('')}<div class="hd wkh">Semaine</div>${cells}</div></div>
   <div class="cols" style="margin-top:20px"><div>
     <h2>${esc(dayName(jDay))} <small>${dts.length?dts.length+' trade'+(dts.length>1?'s':''):''}</small></h2>
+    <div class="row" style="margin:-2px 0 10px"><label class="btn soft" for="capDay" style="display:inline-flex;align-items:center">Ajouter une capture</label><input type="file" id="capDay" accept="image/*" multiple hidden>${pasteBtn('pasteJ','Coller')}<span class="note" style="margin:0">ou Ctrl + V · ${esc(capMsg)}</span></div>
     <div class="card">${dts.length?`<div class="dstat"><div><span>Net du jour</span><b class="${DS.net>=0?'up':'down'}">${money(DS.net)}</b></div><div><span>Win rate</span><b>${pct(DS.wrT)}</b></div><div><span>Profit factor</span><b>${DS.pf==null?'—':DS.pf.toFixed(2).replace('.',',')}</b></div><div><span>Sessions</span><b>${dSess.length}</b></div></div>`:''}
       ${dcaps.length?`<div class="caps" style="margin:${dts.length?'14px':'0'} 0 4px">${dcaps.map(n=>`<figure><img data-cap="${esc(n)}" alt="Capture du ${esc(capLabel(n))}"><figcaption><span>${esc(n.slice(11,16).replace('-',':'))}</span><button class="del" data-capdel="${esc(n)}">Supprimer</button></figcaption></figure>`).join('')}</div>`:''}
       ${dts.length?(dSess.length>1?dSess.map((g,i)=>`<div class="sesh">Session ${i+1} · ${esc(g[0].time||'')} · <b class="${g.reduce((a,t)=>a+tradeCalc(t).usd,0)>=0?'up':'down'}">${money(g.reduce((a,t)=>a+tradeCalc(t).usd,0))}</b></div><ul class="trades">${g.map(tradeLi).join('')}</ul>`).join(''):'<ul class="trades">'+dts.map(tradeLi).join('')+'</ul>'):`<p class="empty">${dcaps.length?'Aucun trade enregistré ce jour-là.':'Aucun trade ni capture ce jour-là.'}</p>`}
@@ -958,6 +983,8 @@ function importTradovate(text){
 }
 function bindJournal(){
   if(caps===null)loadCaps();
+  const pj=$('pasteJ');if(pj)pj.onclick=pasteClipboard;
+  $('capDay').onchange=e=>addImages([...e.target.files]);
   const setS=(k,v)=>{put('settings','main',{...settings(),[k]:v});render()};
   $('rK').onchange=e=>{const v=parseInt(e.target.value);setS('badSessions',v>=1&&v<=20?v:3)};
   $('rCap').onchange=e=>{const v=dec(e.target.value);setS('maxLoss',v>0?v:150)};
