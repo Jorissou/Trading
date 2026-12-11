@@ -369,7 +369,7 @@ const DEF_SET={initialBalance:25000,maxLoss:150,floor:24017,equity:24179.75,pt:5
 const pnlSum=f=>coll('trades').filter(f||(()=>true)).reduce((a,t)=>a+tradeCalc(t).usd,0);
 function startBal(){const st=settings();return st.startBalance!=null?+st.startBalance:(+st.equity||0)-pnlSum()}
 const balance=()=>startBal()+pnlSum();
-function setBalance(v){put('settings','main',{...settings(),startBalance:v-pnlSum(),equity:v})}
+function setBalance(v){if(!(v>0))return;put('settings','main',{...settings(),startBalance:v-pnlSum(),equity:v})}
 // perte max de la session : la marge au-dessus du plancher, divisée par le nombre de mauvaises sessions à pouvoir encaisser, plafonnée
 function riskPlan(){
   const st=settings(),d=today(),todayPnl=pnlSum(t=>t.date===d),bal0=balance()-todayPnl,buf=Math.max(0,bal0-st.floor),k=Math.max(1,+st.badSessions||3);
@@ -592,7 +592,8 @@ async function trackRead(f){
     if(r.position==null){trk.lastRead={at:Date.now(),pos:null};trk.fails++;trk.msg=trk.fails>2?'Je n\'arrive pas à lire la case Position : règle la zone.':'';return}
     trk.fails=0;trk.msg='';
     // une équité lue à plus de 1 000 $ du solde connu est une erreur de lecture : on l'ignore
-    const eq=(r.equity!=null&&Math.abs(r.equity-balance())<1000)?r.equity:null;
+    // le solde lu à l'écran n'est jamais utilisé : il peut appartenir à un autre compte ou être mal lu. Le solde ne vient que de tes trades.
+    const eq=null;
     trk.lastRead={at:Date.now(),pos:r.position,last:r.last,eq};
     applyPos(r.position,r.last,eq,r.stop,r.target);
   }catch(e){trk.msg=niceErr(e.message)}
@@ -638,7 +639,7 @@ function applyPos(p,last,eq,stop,target){
   }
   // retour à plat : bilan de toute la position
   if(p===0){
-    if(eq!=null){if(trk.group.flatEq!=null){const real=Math.round((eq-trk.group.flatEq)*100)/100;said.push('Position fermée. Bilan : '+dollars(real)+', frais compris')}setBalance(eq);trk.flatEq=eq}
+    if(trk.group.open)said.push('Position fermée. Bilan : '+dollars(trk.group.pnl));
     trk.group={open:false,pnl:0,flatEq:null};
   }
   saveOpen();
