@@ -574,24 +574,30 @@ async function frame(){
 }
 const fw=f=>f.width||f.videoWidth,fh=f=>f.height||f.videoHeight;
 function cropCanvas(f,r,scale){const W=fw(f),H=fh(f),x=r.x*W,y=r.y*H,w=Math.max(4,r.w*W),h=Math.max(4,r.h*H),c=document.createElement('canvas');c.width=Math.round(w*scale);c.height=Math.round(h*scale);c.getContext('2d').drawImage(f,x,y,w,h,0,0,c.width,c.height);return c}
-function signature(f){const c=cropCanvas(f,trk.rect,Math.min(1,96/(trk.rect.w*fw(f)))),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data,out=[];for(let i=0;i<d.length;i+=4)out.push((d[i]+d[i+1]+d[i+2])/3);return out}
+function signature(f){const c=cropCanvas(f,trk.rect,Math.min(2,200/(trk.rect.w*fw(f)))),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data,out=[];for(let i=0;i<d.length;i+=4)out.push((d[i]+d[i+1]+d[i+2])/3);return out}
 const b64of=c=>c.toDataURL('image/jpeg',.9).split(',')[1];
 async function trackTick(){
   if(!trk.on||!trk.rect||trk.busy||!capSess.stream)return;
   const f=await frame();if(!f)return;
   let sg;try{sg=signature(f)}catch(e){return}
-  if(trk.sig&&trk.sig.length===sg.length){let d=0;for(let i=0;i<sg.length;i++)d+=Math.abs(sg[i]-trk.sig[i]);if(d/sg.length>5)trk.changedAt=Date.now()}else if(trk.sig)trk.changedAt=Date.now();
+  // changement détecté si quelques pixels du chiffre changent nettement (un « 0 » qui devient « 2 » ne touche qu'une petite partie de la zone)
+  if(trk.sig&&trk.sig.length===sg.length){let n=0;for(let i=0;i<sg.length;i++)if(Math.abs(sg[i]-trk.sig[i])>40)n++;if(n>=Math.max(3,sg.length*.003))trk.changedAt=Date.now()}else if(trk.sig)trk.changedAt=Date.now();
   trk.sig=sg;
-  const due=(trk.pos==null&&Date.now()-trk.last>8000)||(trk.lots.length&&Date.now()-trk.last>45000);
-  if((trk.changedAt&&Date.now()-trk.changedAt>1500)||due){trk.changedAt=0;await trackRead(f)}
+  const now=Date.now();
+  if((trk.changedAt&&now-trk.changedAt>1200)||(trk.pos==null&&now-trk.last>8000)){trk.changedAt=0;await trackRead(f,true);return}
+  // filet de sécurité : relecture légère de la case toute seule, toutes les 20 s (15 s en position)
+  if(now-trk.last>(trk.lots.length?15000:20000))await trackRead(f,false);
 }
-async function trackRead(f){
+async function trackRead(f,full){
   trk.busy=true;trk.last=Date.now();
-  try{const crop=cropCanvas(f,trk.rect,Math.max(1,Math.min(4,240/(trk.rect.w*fw(f))))),full=document.createElement('canvas'),sc=Math.min(1,1920/fw(f));full.width=Math.round(fw(f)*sc);full.height=Math.round(fh(f)*sc);full.getContext('2d').drawImage(f,0,0,full.width,full.height);
-    const r=await fn('read',{images:[{media_type:'image/jpeg',data:b64of(crop)},{media_type:'image/jpeg',data:b64of(full)}]});
+  try{const crop=cropCanvas(f,trk.rect,Math.max(1,Math.min(4,240/(trk.rect.w*fw(f))))),imgs=[{media_type:'image/jpeg',data:b64of(crop)}];
+    if(full){const fc=document.createElement('canvas'),sc=Math.min(1,1920/fw(f));fc.width=Math.round(fw(f)*sc);fc.height=Math.round(fh(f)*sc);fc.getContext('2d').drawImage(f,0,0,fc.width,fc.height);imgs.push({media_type:'image/jpeg',data:b64of(fc)})}
+    let r=await fn('read',{images:imgs});
+    // la relecture légère a vu un changement : on relit tout l'écran pour avoir le prix et le stop
+    if(!full&&r.position!=null&&r.position!==lotsSigned()){trk.busy=false;return await trackRead(f,true)}
+    if(!full&&r.position!=null){trk.fails=0;trk.lastRead={at:Date.now(),pos:r.position,last:trk.lastRead?.last??null};trk.pos=r.position;return}
     if(r.position==null){trk.lastRead={at:Date.now(),pos:null};trk.fails++;trk.msg=trk.fails>2?'Je n\'arrive pas à lire la case Position : règle la zone.':'';return}
     trk.fails=0;trk.msg='';
-    // une équité lue à plus de 1 000 $ du solde connu est une erreur de lecture : on l'ignore
     // le solde lu à l'écran n'est jamais utilisé : il peut appartenir à un autre compte ou être mal lu. Le solde ne vient que de tes trades.
     const eq=null;
     trk.lastRead={at:Date.now(),pos:r.position,last:r.last,eq};

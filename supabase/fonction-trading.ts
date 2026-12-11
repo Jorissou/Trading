@@ -104,7 +104,8 @@ async function readScreen(images: Img[]) {
   const imgs = images.filter((i) => i && OK_TYPES.includes(i.media_type) && typeof i.data === "string" && i.data.length < 5_000_000).slice(0, 2);
   if (!imgs.length) throw new Error("image manquante");
   const content: unknown[] = imgs.map((i) => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } }));
-  content.push({ type: "text", text: `Image 1 : la case « Position » de la plateforme Tradovate (agrandie). Image 2 : l'écran complet de Tradovate.
+  if (imgs.length === 1) content.push({ type: "text", text: `Cette image est la case « Position » de la plateforme Tradovate (agrandie). Lis le nombre de contrats qu'elle affiche (négatif si vendeur, 0 si aucune position). Réponds UNIQUEMENT avec un objet JSON sur une ligne : {"position": <nombre>, "last": null, "equity": null, "stop": null, "target": null}. Si tu ne peux pas lire le nombre avec certitude, mets "position": null.` });
+  else content.push({ type: "text", text: `Image 1 : la case « Position » de la plateforme Tradovate (agrandie). Image 2 : l'écran complet de Tradovate.
 Lis et réponds UNIQUEMENT avec un objet JSON sur une ligne :
 {"position": <nombre de contrats de la case Position, négatif si vendeur (short), 0 si aucune position>, "last": <le prix « Dernier » (last) de l'instrument MES, ou null>, "equity": <le montant « Équité » du compte, ou null>, "stop": <le prix de l'ordre stop loss de la position, lu sur le graphique (ligne d'ordre stop, souvent rouge, avec son prix) ou dans la liste des ordres, ou null>, "target": <le prix de l'ordre take profit / limite de sortie, ou null>}
 Pour stop et target, ne prends que des ordres en attente qui protègent ou ferment la position en cours (pas la ligne de prix actuel, pas les niveaux ou indicateurs tracés). S'il n'y a pas de position ou pas d'ordre visible, mets null.
