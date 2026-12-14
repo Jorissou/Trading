@@ -590,15 +590,22 @@ async function trackTick(){
   if(now-(trk.lastFull||0)>60000){trk.changedAt=0;await trackRead(f,true);return}
   if(now-trk.last>(trk.lots.length?15000:20000))await trackRead(f,false);
 }
-async function trackRead(f,full){
+async function trackRead(f,full,hint){
   trk.busy=true;trk.last=Date.now();if(full)trk.lastFull=Date.now();
   try{const crop=cropCanvas(f,trk.rect,Math.max(1,Math.min(4,240/(trk.rect.w*fw(f))))),imgs=[{media_type:'image/jpeg',data:b64of(crop)}];
     if(full){const fc=document.createElement('canvas'),sc=Math.min(1,1920/fw(f));fc.width=Math.round(fw(f)*sc);fc.height=Math.round(fh(f)*sc);fc.getContext('2d').drawImage(f,0,0,fc.width,fc.height);imgs.push({media_type:'image/jpeg',data:b64of(fc)})}
     let r=await fn('read',{images:imgs});trk.thumb=crop.toDataURL('image/jpeg',.7);trk.seen=r.seen||'';
     if(full&&r.box_ok===false)trk.msg='La zone verte ne montre pas la case Position : clique sur « Régler la zone ».';
     // la relecture légère a vu un changement : on relit tout l'écran pour avoir le prix et le stop
-    if(!full&&r.position!=null&&r.position!==lotsSigned()){trk.busy=false;return await trackRead(f,true)}
+    if(!full&&r.position!=null&&r.position!==lotsSigned()){
+      // on relit la case une 2e fois pour confirmer (évite un faux trade sur une mauvaise lecture)
+      const r2=await fn('read',{images:imgs});
+      if(r2.position!==r.position){trk.busy=false;return}
+      trk.busy=false;return await trackRead(f,true,r.position)}
     if(!full&&r.position!=null){trk.fails=0;trk.lastRead={at:Date.now(),pos:r.position,last:trk.lastRead?.last??null};trk.pos=r.position;return}
+    // la case Position (lue et confirmée 2 fois) fait foi : l'écran entier ne sert qu'au prix, au stop et à l'objectif
+    if(hint!=null&&r.position!==hint)r.position=hint;
+    if(full&&r.position==null){const r1=await fn('read',{images:[imgs[0]]});if(r1.position!=null)r.position=r1.position}
     if(r.position==null){trk.lastRead={at:Date.now(),pos:null};trk.fails++;trk.msg=trk.fails>2?'Je n\'arrive pas à lire la case Position : règle la zone.':'';return}
     trk.fails=0;if(r.box_ok!==false)trk.msg='';
     // le solde lu à l'écran n'est jamais utilisé : il peut appartenir à un autre compte ou être mal lu. Le solde ne vient que de tes trades.
