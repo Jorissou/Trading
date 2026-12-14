@@ -565,7 +565,7 @@ function trackHtml(){
   const st=trk.pos==null?'lecture en cours…':trk.pos===0?'aucune position':(trk.pos>0?'achat ':'vente ')+Math.abs(trk.pos)+' contrat'+(Math.abs(trk.pos)>1?'s':'')+(avg!=null?(q>1?' · prix moyen ':' à ')+avg.toFixed(2):'')+(trk.stop!=null?' · stop '+trk.stop:'')+(trk.target!=null?' · objectif '+trk.target:'')+(trk.group.open&&trk.group.pnl?' · déjà encaissé '+money(trk.group.pnl):'');
   const lr=trk.lastRead,lt=lr?new Date(lr.at):null;
   const diag=lr?`Dernière lecture ${pad(lt.getHours())}:${pad(lt.getMinutes())}:${pad(lt.getSeconds())} · position ${lr.pos==null?'illisible':lr.pos}${lr.last!=null?' · prix '+lr.last:''}`:(trk.on?'En attente de la première lecture…':'Suivi arrêté');
-  return `<div class="track"><span><span class="recdot" style="background:var(--grn)"></span>Suivi des trades : <b>${esc(st)}</b><br><span class="mute" style="font-size:12px">${esc(diag)}</span>${trk.msg?'<br><span class="down" style="font-size:13px">'+esc(trk.msg)+'</span>':''}</span><button class="link" id="trSet">Régler la zone</button></div>`;
+  return `<div class="track"><span><span class="recdot" style="background:var(--grn)"></span>Suivi des trades : <b>${esc(st)}</b><br><span class="mute" style="font-size:12px">${esc(diag)}${trk.seen?' · vu : « '+esc(trk.seen)+' »':''}</span>${trk.thumb?'<br><img src="'+trk.thumb+'" alt="Zone lue" title="Ce que l\'appli lit" style="height:34px;max-width:160px;margin-top:4px;border:1px solid var(--line);border-radius:4px">':''}${trk.msg?'<br><span class="down" style="font-size:13px">'+esc(trk.msg)+'</span>':''}</span><button class="link" id="trSet">Régler la zone</button></div>`;
 }
 async function frame(){
   const tr=capSess.stream&&capSess.stream.getVideoTracks()[0];if(!tr||tr.readyState!=='live')return null;
@@ -586,18 +586,21 @@ async function trackTick(){
   const now=Date.now();
   if((trk.changedAt&&now-trk.changedAt>1200)||(trk.pos==null&&now-trk.last>8000)){trk.changedAt=0;await trackRead(f,true);return}
   // filet de sécurité : relecture légère de la case toute seule, toutes les 20 s (15 s en position)
+  // et une lecture complète (case + écran entier) toutes les 60 s : si la case est mal cadrée, l'écran entier rattrape la position
+  if(now-(trk.lastFull||0)>60000){trk.changedAt=0;await trackRead(f,true);return}
   if(now-trk.last>(trk.lots.length?15000:20000))await trackRead(f,false);
 }
 async function trackRead(f,full){
-  trk.busy=true;trk.last=Date.now();
+  trk.busy=true;trk.last=Date.now();if(full)trk.lastFull=Date.now();
   try{const crop=cropCanvas(f,trk.rect,Math.max(1,Math.min(4,240/(trk.rect.w*fw(f))))),imgs=[{media_type:'image/jpeg',data:b64of(crop)}];
     if(full){const fc=document.createElement('canvas'),sc=Math.min(1,1920/fw(f));fc.width=Math.round(fw(f)*sc);fc.height=Math.round(fh(f)*sc);fc.getContext('2d').drawImage(f,0,0,fc.width,fc.height);imgs.push({media_type:'image/jpeg',data:b64of(fc)})}
-    let r=await fn('read',{images:imgs});
+    let r=await fn('read',{images:imgs});trk.thumb=crop.toDataURL('image/jpeg',.7);trk.seen=r.seen||'';
+    if(full&&r.box_ok===false)trk.msg='La zone verte ne montre pas la case Position : clique sur « Régler la zone ».';
     // la relecture légère a vu un changement : on relit tout l'écran pour avoir le prix et le stop
     if(!full&&r.position!=null&&r.position!==lotsSigned()){trk.busy=false;return await trackRead(f,true)}
     if(!full&&r.position!=null){trk.fails=0;trk.lastRead={at:Date.now(),pos:r.position,last:trk.lastRead?.last??null};trk.pos=r.position;return}
     if(r.position==null){trk.lastRead={at:Date.now(),pos:null};trk.fails++;trk.msg=trk.fails>2?'Je n\'arrive pas à lire la case Position : règle la zone.':'';return}
-    trk.fails=0;trk.msg='';
+    trk.fails=0;if(r.box_ok!==false)trk.msg='';
     // le solde lu à l'écran n'est jamais utilisé : il peut appartenir à un autre compte ou être mal lu. Le solde ne vient que de tes trades.
     const eq=null;
     trk.lastRead={at:Date.now(),pos:r.position,last:r.last,eq};

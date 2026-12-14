@@ -104,16 +104,16 @@ async function readScreen(images: Img[]) {
   const imgs = images.filter((i) => i && OK_TYPES.includes(i.media_type) && typeof i.data === "string" && i.data.length < 5_000_000).slice(0, 2);
   if (!imgs.length) throw new Error("image manquante");
   const content: unknown[] = imgs.map((i) => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } }));
-  if (imgs.length === 1) content.push({ type: "text", text: `Cette image est la case « Position » de la plateforme Tradovate (agrandie). Lis le nombre de contrats qu'elle affiche (négatif si vendeur, 0 si aucune position). Réponds UNIQUEMENT avec un objet JSON sur une ligne : {"position": <nombre>, "last": null, "equity": null, "stop": null, "target": null}. Si tu ne peux pas lire le nombre avec certitude, mets "position": null.` });
+  if (imgs.length === 1) content.push({ type: "text", text: `Cette image est la case « Position » de la plateforme Tradovate (agrandie). Lis le nombre de contrats qu'elle affiche (négatif si vendeur, 0 si aucune position). Réponds UNIQUEMENT avec un objet JSON sur une ligne : {"position": <nombre>, "last": null, "equity": null, "stop": null, "target": null, "seen": "<en 15 mots max, ce que montre l'image : textes et chiffres visibles>"}. Si tu ne peux pas lire le nombre avec certitude, mets "position": null.` });
   else content.push({ type: "text", text: `Image 1 : la case « Position » de la plateforme Tradovate (agrandie). Image 2 : l'écran complet de Tradovate.
 Lis et réponds UNIQUEMENT avec un objet JSON sur une ligne :
-{"position": <nombre de contrats de la case Position, négatif si vendeur (short), 0 si aucune position>, "last": <le prix « Dernier » (last) de l'instrument MES, ou null>, "equity": <le montant « Équité » du compte, ou null>, "stop": <le prix de l'ordre stop loss de la position, lu sur le graphique (ligne d'ordre stop, souvent rouge, avec son prix) ou dans la liste des ordres, ou null>, "target": <le prix de l'ordre take profit / limite de sortie, ou null>}
+{"box_ok": <true si l'image 1 montre bien la case ou la colonne « Position » de Tradovate, sinon false>, "seen": "<en 15 mots max, ce que montre l'image 1>", "position": <nombre de contrats en position sur MES, négatif si vendeur (short), 0 si aucune position : lis la case Position de l'image 1 ; si elle est mal cadrée, vide ou illisible, lis la position sur l'écran complet (module de positions, case Position du DOM ou étiquette de position sur le graphique)>, "last": <le prix « Dernier » (last) de l'instrument MES, ou null>, "equity": <le montant « Équité » du compte, ou null>, "stop": <le prix de l'ordre stop loss de la position, lu sur le graphique (ligne d'ordre stop, souvent rouge, avec son prix) ou dans la liste des ordres, ou null>, "target": <le prix de l'ordre take profit / limite de sortie, ou null>}
 Pour stop et target, ne prends que des ordres en attente qui protègent ou ferment la position en cours (pas la ligne de prix actuel, pas les niveaux ou indicateurs tracés). S'il n'y a pas de position ou pas d'ordre visible, mets null.
 Si tu ne peux pas lire la position avec certitude, mets "position": null. N'invente rien.` });
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: MODEL, max_tokens: 300, messages: [{ role: "user", content }] }),
+    body: JSON.stringify({ model: MODEL, max_tokens: 400, messages: [{ role: "user", content }] }),
   });
   const j = await r.json();
   if (!r.ok) throw new Error("IA : " + (j?.error?.message || r.status));
@@ -123,7 +123,7 @@ Si tu ne peux pas lire la position avec certitude, mets "position": null. N'inve
   try {
     const o = JSON.parse(m[0]);
     const p = num(o.position);
-    return { position: p === null ? null : Math.round(p), last: num(o.last), equity: num(o.equity), stop: num(o.stop), target: num(o.target) };
+    return { position: p === null ? null : Math.round(p), last: num(o.last), equity: num(o.equity), stop: num(o.stop), target: num(o.target), seen: typeof o.seen === "string" ? o.seen.slice(0, 160) : undefined, box_ok: typeof o.box_ok === "boolean" ? o.box_ok : undefined };
   } catch { return { position: null, last: null, equity: null, stop: null, target: null }; }
 }
 
@@ -221,7 +221,13 @@ Deno.serve(async (req) => {
     }
     if (action === "read" && req.method === "POST") {
       const { images } = await req.json();
-      return json(await readScreen(images || []));
+      const res = await readScreen(images || []);
+      // journal de diagnostic : on garde les 30 dernières lectures (résultat + image de la case) pour comprendre une erreur de lecture
+      try {
+        await sql`insert into public.trading_debug (user_id, n, result, img) values (${uid}, ${(images || []).length}, ${sql.json(res)}, ${images?.[0]?.data ?? null})`;
+        await sql`delete from public.trading_debug where id < (select coalesce(max(id),0) - 30 from public.trading_debug)`;
+      } catch (_) { /* jamais bloquant */ }
+      return json(res);
     }
     if (action === "test" && req.method === "POST") {
       const cfg = await config();
