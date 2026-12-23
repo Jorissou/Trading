@@ -741,8 +741,8 @@ async function trackTick(){
   if(trk.sig&&trk.sig.length===sg.length){let n=0;for(let i=0;i<sg.length;i++)if(Math.abs(sg[i]-trk.sig[i])>40)n++;if(n>=Math.max(3,sg.length*.003))trk.changedAt=Date.now()}else if(trk.sig)trk.changedAt=Date.now();
   trk.sig=sg;
   const now=Date.now();
-  // lecture dès que la case change, et de toute façon toutes les 3 s (gratuit : tout se passe sur ton PC)
-  if((trk.changedAt&&now-trk.changedAt>400)||now-trk.last>3000){trk.changedAt=0;await trackRead(f)}
+  // lecture dès que la case change, et de toute façon toutes les secondes (gratuit : tout se passe sur ton PC)
+  if((trk.changedAt&&now-trk.changedAt>400)||now-trk.last>1000){trk.changedAt=0;await trackRead(f)}
 }
 async function readAuto(f){
   if(!trk.auto){if(!await autoSetup(f)){trk.msg='Je ne trouve pas la case POSITION de Tradovate sur l\'écran partagé. Vérifie que Tradovate est bien visible (pas réduit), ou règle les zones à la main.';trk.errUntil=Date.now()+10000;return}trk.sig=null}
