@@ -444,7 +444,7 @@ async function push(){
   await api('trading_docs?on_conflict=user_id,coll,id','POST',rows,{Prefer:'resolution=merge-duplicates,return=minimal'});
   keys.forEach(k=>{if(store.docs[k]&&store.docs[k].updated===sent[k])delete store.pending[k]});lsSave();
 }
-const niceErr=m=>/Failed to fetch|NetworkError|Load failed/i.test(m||'')?'Pas de connexion pour le moment.':/Invalid login/i.test(m||'')?'E-mail ou mot de passe incorrect.':/Email not confirmed/i.test(m||'')?'Confirme d\'abord ton e-mail (lien reçu par mail).':(m||'Erreur');
+const niceErr=m=>/credit balance is too low/i.test(m||'')?'Plus de crédit sur le compte Anthropic qui fait marcher l\'IA : recharge-le sur console.anthropic.com (Plans & Billing).':/Failed to fetch|NetworkError|Load failed/i.test(m||'')?'Pas de connexion pour le moment.':/Invalid login/i.test(m||'')?'E-mail ou mot de passe incorrect.':/Email not confirmed/i.test(m||'')?'Confirme d\'abord ton e-mail (lien reçu par mail).':(m||'Erreur');
 async function syncNow(){
   if(!cfgOk()||!session||busySync)return;
   if(navigator.onLine===false){syncErr='Hors connexion : tes changements partiront plus tard.';return}
@@ -588,7 +588,7 @@ function cropCanvas(f,r,scale){const W=fw(f),H=fh(f),x=r.x*W,y=r.y*H,w=Math.max(
 function signature(f){const c=cropCanvas(f,trk.rect,Math.min(2,200/(trk.rect.w*fw(f)))),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data,out=[];for(let i=0;i<d.length;i+=4)out.push((d[i]+d[i+1]+d[i+2])/3);return out}
 const b64of=c=>c.toDataURL('image/jpeg',.9).split(',')[1];
 async function trackTick(){
-  if(!trk.on||!trk.rect||trk.busy||!capSess.stream)return;
+  if(!trk.on||!trk.rect||trk.busy||!capSess.stream||Date.now()<(trk.errUntil||0))return;
   const f=await frame();if(!f)return;
   let sg;try{sg=signature(f)}catch(e){return}
   // changement détecté si quelques pixels du chiffre changent nettement (un « 0 » qui devient « 2 » ne touche qu'une petite partie de la zone)
@@ -623,7 +623,7 @@ async function trackRead(f,full,hint){
     const eq=null;
     trk.lastRead={at:Date.now(),pos:r.position,last:r.last,eq};
     applyPos(r.position,r.last,eq,r.stop,r.target);
-  }catch(e){trk.msg=niceErr(e.message)}
+  }catch(e){trk.msg=niceErr(e.message);trk.errUntil=Date.now()+(/credit/i.test(e.message)?120000:30000)}
   finally{trk.busy=false;const el=$('sessCard');if(el&&tab==='desk'&&!document.activeElement?.matches('input,textarea,select'))render()}
 }
 // Chaque contrat ajouté devient une « ligne » (entrée, heure). Quand la position baisse, les plus anciennes se ferment

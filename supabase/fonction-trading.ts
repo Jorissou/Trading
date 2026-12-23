@@ -7,6 +7,7 @@ import postgres from "npm:postgres@3.4.5";
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 3 });
 const SUPA = Deno.env.get("SUPABASE_URL")!;
 const MODEL = "claude-sonnet-5-5";
+const FAST = "claude-haiku-5-5"; // modèle rapide et ~3x moins cher : lecture de la case Position et tri des infos
 const SITE = "https://jorissou.github.io/Trading/";
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -113,7 +114,7 @@ Si tu ne peux pas lire la position avec certitude, mets "position": null. N'inve
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: MODEL, max_tokens: 400, messages: [{ role: "user", content }] }),
+    body: JSON.stringify({ model: imgs.length === 1 ? FAST : MODEL, max_tokens: 400, messages: [{ role: "user", content }] }),
   });
   const j = await r.json();
   if (!r.ok) throw new Error("IA : " + (j?.error?.message || r.status));
@@ -151,7 +152,7 @@ const FEEDS = [
   ["Bloomberg", "https://feeds.bloomberg.com/markets/news.rss"],
   ["MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_bulletins"],
 ];
-let lastFetch = 0;
+let lastFetch = 0, lastRaw: Item[] = [];
 async function fetchFeeds(): Promise<Item[]> {
   const res = await Promise.all(FEEDS.map(async ([src, u]) => {
     try { const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 (compatible; TradingDesk/1.0)" }, signal: AbortSignal.timeout(7000) }); return r.ok ? parseRss(await r.text(), src) : []; }
@@ -172,7 +173,7 @@ async function classify(items: Item[]) {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: MODEL, max_tokens: 3000, messages: [{ role: "user", content: `Tu aides un trader qui scalpe le MES (micro S&P 500) en 1 minute. Voici des titres d'actualité financière en direct :
+    body: JSON.stringify({ model: FAST, max_tokens: 3000, messages: [{ role: "user", content: `Tu aides un trader qui scalpe le MES (micro S&P 500) en 1 minute. Voici des titres d'actualité financière en direct :
 ${list}
 
 Pour chaque titre, donne :
@@ -180,7 +181,7 @@ Pour chaque titre, donne :
 - "impact" : 3 = peut faire bouger le S&P 500 tout de suite (Fed, chiffre macro américain publié, déclaration de Trump ou du président de la Fed, droits de douane, géopolitique grave, grosse surprise sur une méga-cap comme Nvidia ou Apple, mouvement brutal du marché) ; 2 = utile à savoir pendant la séance (autre banque centrale, pétrole, taux, Chine, résultats d'une grande entreprise, mouvement notable des indices) ; 1 = contexte ; 0 = sans intérêt pour le S&P 500 (devises exotiques, crypto mineure, sport, conseils, publicité, analyse d'opinion).
 Réponds UNIQUEMENT avec un tableau JSON : [{"i": <numéro>, "fr": "...", "impact": <0-3>}, ...]` }] }),
   });
-  if (!r.ok) return [];
+  if (!r.ok) { console.error("news IA", r.status, (await r.text()).slice(0, 300)); return []; }
   const j = await r.json();
   const text = (j.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
   const m = text.match(/\[[\s\S]*\]/);
@@ -194,6 +195,7 @@ async function news() {
   if (Date.now() - lastFetch > 40_000) {
     lastFetch = Date.now();
     const items = await fetchFeeds();
+    lastRaw = items.filter((i) => i.src === "FinancialJuice" || i.src === "investingLive");
     if (items.length) {
       const ids = items.map((i) => i.id);
       const known = new Set((await sql`select id from public.trading_news where id = any(${ids})`).map((r) => r.id as string));
@@ -211,6 +213,7 @@ async function news() {
     await sql`delete from public.trading_news where pub < now() - interval '2 days'`;
   }
   const rows = await sql`select id, pub, fr, title, impact, src from public.trading_news where pub > now() - interval '4 hours' and impact >= 1 order by pub desc limit 30`;
+  if (!rows.length && lastRaw.length) return lastRaw.slice(0, 15).map((i) => ({ id: "raw_" + i.id, at: i.pub, fr: i.title, title: i.title, impact: 1, src: i.src + " (non traduit)" }));
   return rows.map((r) => ({ id: r.id, at: new Date(r.pub as string).getTime(), fr: r.fr, title: r.title, impact: r.impact, src: r.src }));
 }
 
@@ -326,6 +329,7 @@ Deno.serve(async (req) => {
     }
     return json({ error: "action inconnue" }, 400);
   } catch (e) {
+    console.error("erreur", action, String((e as Error).message || e));
     return json({ error: String((e as Error).message || e) }, 500);
   }
 });
