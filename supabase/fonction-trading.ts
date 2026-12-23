@@ -1,13 +1,12 @@
-// Fonction Supabase « Trading » : coach IA (avec captures d'écran), alerte avant les grosses annonces, résumé du matin.
-// Secret utilisé : ANTHROPIC_API_KEY (le même que pour Cuisine, déjà dans le projet).
+// Fonction Supabase « Trading » : infos en direct, chiffres publiés, alertes avant les grosses annonces, résumé du matin.
+// Tout est gratuit : aucune IA payante. Les infos viennent des fils publics (FinancialJuice, investingLive, Bloomberg, MarketWatch),
+// triées par mots-clés ; la traduction en français se fait dans Chrome, sur le PC.
 // Les clés des notifications se créent toutes seules au premier usage (table privée trading_push_config).
 import webpush from "npm:web-push@3.6.7";
 import postgres from "npm:postgres@3.4.5";
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { prepare: false, max: 3 });
 const SUPA = Deno.env.get("SUPABASE_URL")!;
-const MODEL = "claude-sonnet-5-5";
-const FAST = "claude-haiku-5-5"; // modèle rapide et ~3x moins cher : lecture de la case Position et tri des infos
 const SITE = "https://jorissou.github.io/Trading/";
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -24,110 +23,6 @@ async function who(req: Request): Promise<string | null> {
   const u = r.ok ? await r.json() : null;
   return u?.id || null;
 }
-
-/* ---------- Coach : Claude lit le plan et les captures ---------- */
-type Msg = { role: "user" | "assistant"; content: string };
-type Img = { media_type: string; data: string };
-const OK_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-async function coach(system: string, messages: Msg[], images: Img[]) {
-  const key = Deno.env.get("ANTHROPIC_API_KEY");
-  if (!key) throw new Error("Clé Anthropic manquante dans les secrets Supabase");
-  const msgs = messages.filter((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim())
-    .slice(-12).map((m) => ({ role: m.role, content: [{ type: "text", text: m.content.slice(0, 8000) }] as unknown[] }));
-  if (!msgs.length || msgs[msgs.length - 1].role !== "user") throw new Error("demande vide");
-  const imgs = (images || []).filter((i) => i && OK_TYPES.includes(i.media_type) && typeof i.data === "string" && i.data.length < 7_000_000).slice(0, 5);
-  const firstUser = msgs.find((m) => m.role === "user");
-  if (firstUser && imgs.length) firstUser.content = [...imgs.map((i) => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } })), ...firstUser.content];
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: MODEL, max_tokens: 6000, system: String(system || "").slice(0, 12000), messages: msgs }),
-  });
-  const j = await r.json();
-  if (!r.ok) throw new Error("IA : " + (j?.error?.message || r.status));
-  const text = (j.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
-  console.log("coach", JSON.stringify({ stop: j.stop_reason, len: text.length, imgs: imgs.length, start: text.slice(0, 80) }));
-  if (!text.trim()) throw new Error("IA : réponse vide (" + (j.stop_reason || "inconnu") + ")");
-  return text;
-}
-
-/* ---------- Chiffres publiés : Claude va chercher le résultat d'une annonce juste après sa sortie ---------- */
-async function lookupActual(e: Ev, date: string) {
-  const key = Deno.env.get("ANTHROPIC_API_KEY");
-  if (!key) return null;
-  const prompt = `Annonce économique américaine publiée aujourd'hui (${date}) à ${e.time} heure de Paris : « ${e.title} »${e.forecast ? ", prévision : " + e.forecast : ""}${e.previous ? ", précédent : " + e.previous : ""}.
-Cherche sur le web le chiffre réellement publié (ou la décision réellement annoncée). Réponds UNIQUEMENT avec un objet JSON sur une ligne :
-{"published": true ou false, "actual": "<le chiffre ou la décision, court, en français, ex. 3,8 % sur un an>", "comment": "<une phrase courte en français : au-dessus, en dessous ou conforme à la prévision, et l'effet probable sur le S&P 500>"}
-Si tu ne trouves pas de source fiable qui donne le chiffre publié aujourd'hui, réponds {"published": false}. N'invente jamais de chiffre.`;
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: MODEL, max_tokens: 800, tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }], messages: [{ role: "user", content: prompt }] }),
-  });
-  if (!r.ok) return null;
-  const j = await r.json();
-  const text = (j.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
-  const m = text.match(/\{[\s\S]*\}/);
-  if (!m) return null;
-  try { const o = JSON.parse(m[0]); return o && o.published && o.actual ? { actual: String(o.actual).slice(0, 120), comment: String(o.comment || "").slice(0, 300) } : null; } catch { return null; }
-}
-async function fillActuals(now: { min: number; date: string }) {
-  const r = await sql`select data from public.trading_brief where id = 'current'`;
-  const data = r[0]?.data;
-  if (!data?.events) return [] as Ev[];
-  const fresh: Ev[] = [];
-  let changed = false;
-  for (const e of data.events as Ev[]) {
-    if (!e || e.date !== now.date || e.actual || !/^\d\d:\d\d$/.test(String(e.time))) continue;
-    const since = now.min - minutes(e.time);
-    if (since < 2 || since > 60 || (e.tries || 0) >= 6) continue;
-    e.tries = (e.tries || 0) + 1; changed = true;
-    const got = await lookupActual(e, now.date).catch(() => null);
-    if (got) { e.actual = got.actual; e.comment = got.comment; fresh.push(e); }
-  }
-  if (changed) await sql`update public.trading_brief set data = ${sql.json(data)}, updated_at = now() where id = 'current'`;
-  return fresh;
-}
-
-/* ---------- Lecture de l'écran Tradovate (suivi des trades en direct) ---------- */
-const num = (v: unknown) => {
-  if (typeof v === "number") return isFinite(v) ? v : null;
-  let t = String(v ?? "").replace(/[^0-9,.\-]/g, "");
-  if (!t) return null;
-  if (/,\d{1,2}$/.test(t) && !/\.\d/.test(t)) t = t.replace(/\./g, "").replace(",", ".");
-  else t = t.replace(/,/g, "");
-  const n = parseFloat(t);
-  return isFinite(n) ? n : null;
-};
-async function readScreen(images: Img[]) {
-  const key = Deno.env.get("ANTHROPIC_API_KEY");
-  if (!key) throw new Error("Clé Anthropic manquante");
-  const imgs = images.filter((i) => i && OK_TYPES.includes(i.media_type) && typeof i.data === "string" && i.data.length < 5_000_000).slice(0, 2);
-  if (!imgs.length) throw new Error("image manquante");
-  const content: unknown[] = imgs.map((i) => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } }));
-  if (imgs.length === 1) content.push({ type: "text", text: `Cette image est la case « Position » de la plateforme Tradovate (agrandie). Lis le nombre de contrats qu'elle affiche (négatif si vendeur, 0 si aucune position). Réponds UNIQUEMENT avec un objet JSON sur une ligne : {"position": <nombre>, "last": null, "equity": null, "stop": null, "target": null, "seen": "<en 15 mots max, ce que montre l'image : textes et chiffres visibles>"}. Si tu ne peux pas lire le nombre avec certitude, mets "position": null.` });
-  else content.push({ type: "text", text: `Image 1 : la case « Position » de la plateforme Tradovate (agrandie). Image 2 : l'écran complet de Tradovate.
-Lis et réponds UNIQUEMENT avec un objet JSON sur une ligne :
-{"box_ok": <true si l'image 1 montre bien la case ou la colonne « Position » de Tradovate, sinon false>, "seen": "<en 15 mots max, ce que montre l'image 1>", "position": <nombre de contrats en position sur MES, négatif si vendeur (short), 0 si aucune position : lis la case Position de l'image 1 ; si elle est mal cadrée, vide ou illisible, lis la position sur l'écran complet (module de positions, case Position du DOM ou étiquette de position sur le graphique)>, "last": <le prix « Dernier » (last) de l'instrument MES, ou null>, "equity": <le montant « Équité » du compte, ou null>, "stop": <le prix de l'ordre stop loss de la position, lu sur le graphique (ligne d'ordre stop, souvent rouge, avec son prix) ou dans la liste des ordres, ou null>, "target": <le prix de l'ordre take profit / limite de sortie, ou null>}
-Pour stop et target, ne prends que des ordres en attente qui protègent ou ferment la position en cours (pas la ligne de prix actuel, pas les niveaux ou indicateurs tracés). S'il n'y a pas de position ou pas d'ordre visible, mets null.
-Si tu ne peux pas lire la position avec certitude, mets "position": null. N'invente rien.` });
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: imgs.length === 1 ? FAST : MODEL, max_tokens: 400, messages: [{ role: "user", content }] }),
-  });
-  const j = await r.json();
-  if (!r.ok) throw new Error("IA : " + (j?.error?.message || r.status));
-  const text = (j.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
-  const m = text.match(/\{[\s\S]*\}/);
-  if (!m) return { position: null, last: null, equity: null, stop: null, target: null };
-  try {
-    const o = JSON.parse(m[0]);
-    const p = num(o.position);
-    return { position: p === null ? null : Math.round(p), last: num(o.last), equity: num(o.equity), stop: num(o.stop), target: num(o.target), seen: typeof o.seen === "string" ? o.seen.slice(0, 160) : undefined, box_ok: typeof o.box_ok === "boolean" ? o.box_ok : undefined };
-  } catch { return { position: null, last: null, equity: null, stop: null, target: null }; }
-}
-
 
 /* ---------- Fil d'infos en direct (RSS) ---------- */
 type Item = { id: string; title: string; pub: number; src: string };
@@ -152,7 +47,6 @@ const FEEDS = [
   ["Bloomberg", "https://feeds.bloomberg.com/markets/news.rss"],
   ["MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_bulletins"],
 ];
-let lastFetch = 0, lastRaw: Item[] = [];
 async function fetchFeeds(): Promise<Item[]> {
   const res = await Promise.all(FEEDS.map(async ([src, u]) => {
     try { const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 (compatible; TradingDesk/1.0)" }, signal: AbortSignal.timeout(7000) }); return r.ok ? parseRss(await r.text(), src) : []; }
@@ -166,55 +60,66 @@ async function fetchFeeds(): Promise<Item[]> {
   }
   return out.slice(0, 60);
 }
-async function classify(items: Item[]) {
-  const key = Deno.env.get("ANTHROPIC_API_KEY");
-  if (!key || !items.length) return [] as { id: string; fr: string; impact: number }[];
-  const list = items.map((it, i) => i + ". " + it.title).join("\n");
-  const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: FAST, max_tokens: 3000, messages: [{ role: "user", content: `Tu aides un trader qui scalpe le MES (micro S&P 500) en 1 minute. Voici des titres d'actualité financière en direct :
-${list}
-
-Pour chaque titre, donne :
-- "fr" : le titre traduit en français, court et parlé (20 mots max), à lire à voix haute. Garde les chiffres. Ne mets pas de sigles obscurs.
-- "impact" : 3 = peut faire bouger le S&P 500 tout de suite (Fed, chiffre macro américain publié, déclaration de Trump ou du président de la Fed, droits de douane, géopolitique grave, grosse surprise sur une méga-cap comme Nvidia ou Apple, mouvement brutal du marché) ; 2 = utile à savoir pendant la séance (autre banque centrale, pétrole, taux, Chine, résultats d'une grande entreprise, mouvement notable des indices) ; 1 = contexte ; 0 = sans intérêt pour le S&P 500 (devises exotiques, crypto mineure, sport, conseils, publicité, analyse d'opinion).
-Réponds UNIQUEMENT avec un tableau JSON : [{"i": <numéro>, "fr": "...", "impact": <0-3>}, ...]` }] }),
-  });
-  if (!r.ok) { console.error("news IA", r.status, (await r.text()).slice(0, 300)); return []; }
-  const j = await r.json();
-  const text = (j.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
-  const m = text.match(/\[[\s\S]*\]/);
-  if (!m) return [];
-  try {
-    return (JSON.parse(m[0]) as { i: number; fr: string; impact: number }[])
-      .filter((o) => items[o.i]).map((o) => ({ id: items[o.i].id, fr: String(o.fr || items[o.i].title).slice(0, 240), impact: Math.max(0, Math.min(3, Math.round(Number(o.impact) || 0))) }));
-  } catch { return []; }
+// Tri sans IA : mots-clés qui font bouger le S&P 500
+const HOT = /\b(fed|fomc|powell|warsh|hassett|waller|rate (cut|hike|decision)|interest rates?|cpi|ppi|pce|inflation|non-?farm|payrolls|nfp|jobless|unemployment|gdp|ism|retail sales|jolts|adp|durable goods|consumer confidence|michigan|trump|tariffs?|white house|bessent|lutnick|war|missiles?|strikes?|attacks?|invasion|nuclear|ceasefire|sanctions?|shutdown|default|downgrade)\b/i;
+const WARM = /\b(ecb|boj|boe|pboc|lagarde|ueda|bailey|oil|crude|brent|wti|opec|yields?|treasur\w*|bonds?|10-year|2-year|china|chinese|xi|beijing|earnings|guidance|revenue|nvidia|apple|microsoft|tesla|amazon|meta|alphabet|google|broadcom|netflix|s&p|spx|nasdaq|dow|futures|stocks|equities|wall street|vix|dollar|gold|recession|layoffs|ai|iran|israel|russia|ukraine|middle east|hormuz|taiwan)\b/i;
+const COLD = /\b(bitcoin|crypto\w*|ether(eum)?|solana|xrp|doge\w*|nzd|aud|cad|chf|sek|nok|mxn|zar|try|inr|brl|krw|cricket|football|soccer|horoscope|podcast|opinion|how to|best \w+ to buy)\b/i;
+const isData = (t: string) => /\b(vs\.?|expected|exp\.?|est\.?|prior|forecast)\b/i.test(t) && /\d/.test(t);
+function score(it: Item) {
+  const t = it.title;
+  const flash = it.src === "FinancialJuice" || it.src === "investingLive";
+  if (COLD.test(t) && !HOT.test(t)) return 0;
+  if (HOT.test(t) || (flash && isData(t) && /\b(us|u\.s\.|united states)\b/i.test(t))) return flash ? 3 : 2;
+  if (WARM.test(t)) return 2;
+  return 1;
 }
+let cache: { at: number; items: { id: string; at: number; title: string; impact: number; src: string }[] } = { at: 0, items: [] };
 async function news() {
-  if (Date.now() - lastFetch > 40_000) {
-    lastFetch = Date.now();
+  if (Date.now() - cache.at > 40_000) {
     const items = await fetchFeeds();
-    lastRaw = items.filter((i) => i.src === "FinancialJuice" || i.src === "investingLive");
-    if (items.length) {
-      const ids = items.map((i) => i.id);
-      const known = new Set((await sql`select id from public.trading_news where id = any(${ids})`).map((r) => r.id as string));
-      const fresh = items.filter((i) => !known.has(i.id)).slice(0, 30);
-      if (fresh.length) {
-        const cl = await classify(fresh);
-        const by = new Map(cl.map((c) => [c.id, c]));
-        for (const it of fresh) {
-          const c = by.get(it.id);
-          if (!c) continue; // pas classé : on réessaiera au prochain passage
-          await sql`insert into public.trading_news (id, pub, title, fr, impact, src) values (${it.id}, ${new Date(it.pub)}, ${it.title}, ${c.fr}, ${c.impact}, ${it.src}) on conflict (id) do nothing`;
-        }
-      }
-    }
-    await sql`delete from public.trading_news where pub < now() - interval '2 days'`;
+    if (items.length) cache = { at: Date.now(), items: items.map((i) => ({ id: i.id, at: i.pub, title: i.title, impact: score(i), src: i.src })) };
   }
-  const rows = await sql`select id, pub, fr, title, impact, src from public.trading_news where pub > now() - interval '4 hours' and impact >= 1 order by pub desc limit 30`;
-  if (!rows.length && lastRaw.length) return lastRaw.slice(0, 15).map((i) => ({ id: "raw_" + i.id, at: i.pub, fr: i.title, title: i.title, impact: 1, src: i.src + " (non traduit)" }));
-  return rows.map((r) => ({ id: r.id, at: new Date(r.pub as string).getTime(), fr: r.fr, title: r.title, impact: r.impact, src: r.src }));
+  return cache.items.filter((i) => i.impact >= 1 && Date.now() - i.at < 4 * 3600_000).slice(0, 30);
+}
+
+/* ---------- Chiffres publiés : repris du fil FinancialJuice / investingLive juste après l'annonce ---------- */
+const DATA_KEYS: [RegExp, RegExp][] = [
+  [/\b(cpi|ipc|inflation)\b/i, /\bcpi\b/i],
+  [/\bppi\b|prix à la production/i, /\bppi\b/i],
+  [/\bpce\b/i, /\bpce\b/i],
+  [/\b(nfp|non[- ]?farm|emplois? non agricoles?|rapport sur l'emploi)\b/i, /non-?farm|payrolls/i],
+  [/taux de chômage|unemployment/i, /unemployment rate/i],
+  [/inscriptions au chômage|demandes d'allocations|jobless|chômage/i, /jobless claims|initial claims/i],
+  [/ventes au détail|retail/i, /retail sales/i],
+  [/\b(pib|gdp)\b/i, /\bgdp\b/i],
+  [/\bism\b/i, /\bism\b/i],
+  [/\bjolts\b|offres d'emploi/i, /jolts|job openings/i],
+  [/\badp\b/i, /\badp\b/i],
+  [/biens durables|durable/i, /durable goods/i],
+  [/confiance|michigan|sentiment/i, /consumer confidence|michigan|sentiment/i],
+  [/logements|immobilier|mises en chantier|permis de construire|home sales|housing/i, /home sales|housing starts|building permits|pending home/i],
+  [/\b(fed|fomc)\b|taux directeur|décision de taux/i, /\b(fed|fomc)\b.*\b(rate|holds|cuts|raises|hikes|leaves)\b|rate decision/i],
+];
+async function fillActuals(now: { min: number; date: string }) {
+  const r = await sql`select data from public.trading_brief where id = 'current'`;
+  const data = r[0]?.data;
+  if (!data?.events) return [] as Ev[];
+  const pending = (data.events as Ev[]).filter((e) => e && e.date === now.date && !e.actual && /^\d\d:\d\d$/.test(String(e.time)) && now.min - minutes(e.time) >= 0 && now.min - minutes(e.time) <= 60);
+  if (!pending.length) return [] as Ev[];
+  const items = (await fetchFeeds()).filter((i) => i.src === "FinancialJuice" || i.src === "investingLive");
+  const fresh: Ev[] = [];
+  for (const e of pending) {
+    const name = (e.short || "") + " " + e.title;
+    const key = DATA_KEYS.find(([fr]) => fr.test(name));
+    if (!key) continue;
+    const t0 = Date.now() - (now.min - minutes(e.time) + 3) * 60_000, t1 = t0 + 63 * 60_000; // heure de l'annonce (heure de Paris) ramenée à maintenant
+    const hit = items.filter((i) => i.pub >= t0 && i.pub <= t1 && key[1].test(i.title) && (/\d/.test(i.title))).sort((a, b) => a.pub - b.pub);
+    if (!hit.length) continue;
+    e.actual = hit.slice(0, 2).map((i) => i.title).join(" · ").slice(0, 240); e.comment = ""; e.lang = "en";
+    fresh.push(e);
+  }
+  if (fresh.length) await sql`update public.trading_brief set data = ${sql.json(data)}, updated_at = now() where id = 'current'`;
+  return fresh;
 }
 
 /* ---------- Notifications ---------- */
@@ -237,7 +142,7 @@ function parisNow() {
   return { min: Number(g("hour")) * 60 + Number(g("minute")), date: g("year") + "-" + g("month") + "-" + g("day"), wd: g("weekday") };
 }
 const minutes = (hhmm: string) => Number(String(hhmm).slice(0, 2)) * 60 + Number(String(hhmm).slice(3, 5));
-type Ev = { date: string; time: string; title: string; short?: string; stars: number; forecast?: string; previous?: string; actual?: string; comment?: string; tries?: number };
+type Ev = { date: string; time: string; title: string; short?: string; stars: number; forecast?: string; previous?: string; actual?: string; comment?: string; tries?: number; lang?: string };
 async function events(): Promise<Ev[]> {
   const r = await sql`select data from public.trading_brief where id = 'current'`;
   return ((r[0]?.data?.events || []) as Ev[]).filter((e) => e && e.date && /^\d\d:\d\d$/.test(String(e.time)));
@@ -306,20 +211,7 @@ Deno.serve(async (req) => {
     if (!uid) return json({ error: "non connecté" }, 401);
 
     if (action === "news") return json({ items: await news() });
-    if (action === "coach" && req.method === "POST") {
-      const { system, messages, images } = await req.json();
-      return json({ text: await coach(system, messages, images) });
-    }
-    if (action === "read" && req.method === "POST") {
-      const { images } = await req.json();
-      const res = await readScreen(images || []);
-      // journal de diagnostic : on garde les 30 dernières lectures (résultat + image de la case) pour comprendre une erreur de lecture
-      try {
-        await sql`insert into public.trading_debug (user_id, n, result, img) values (${uid}, ${(images || []).length}, ${sql.json(res)}, ${images?.[0]?.data ?? null})`;
-        await sql`delete from public.trading_debug where id < (select coalesce(max(id),0) - 30 from public.trading_debug)`;
-      } catch (_) { /* jamais bloquant */ }
-      return json(res);
-    }
+    if (action === "coach" || action === "read") return json({ error: "Cette fonction est passée en version gratuite : mets l'appli à jour (bouton Actualiser)." }, 410);
     if (action === "test" && req.method === "POST") {
       const cfg = await config();
       const subs = (await sql`select endpoint, user_id::text as user_id, sub from public.trading_push_subs where user_id = ${uid}`) as unknown as Sub[];

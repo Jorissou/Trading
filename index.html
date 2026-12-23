@@ -337,7 +337,7 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
   <div id="view"></div>
 </main>
 
-<div class="calib" id="calib" role="dialog" aria-label="Zone de la case Position"><p><b>Encadre le chiffre de la case « POSITION »</b> de Tradovate (seulement le chiffre, pas les dollars en dessous). Clique et fais glisser.</p><div class="cv"><canvas id="calCv"></canvas></div><div class="row" style="margin:0"><button class="btn ghost" id="calCancel">Annuler</button><button class="btn" id="calOk" disabled>Enregistrer la zone</button></div></div>
+<div class="calib" id="calib" role="dialog" aria-label="Zones à lire sur Tradovate"><p><b id="calT"></b><br><span id="calD"></span><br><small>Clique et fais glisser pour encadrer.</small></p><div class="cv"><canvas id="calCv"></canvas></div><div class="row" style="margin:0"><button class="btn ghost" id="calCancel">Annuler</button><button class="btn ghost" id="calSkip">Passer</button><button class="btn" id="calOk" disabled>Zone suivante</button></div></div>
 <div class="zoom" id="zoom" role="dialog" aria-label="Plan du coach en grand"><img id="zoomImg" alt="Plan du coach"></div>
 <div class="sheet" id="setS"><div class="in" role="dialog" aria-modal="true" aria-label="Réglages">
   <h3><span>Réglages</span><button class="link" id="setClose">Fermer</button></h3>
@@ -570,13 +570,23 @@ function sessHtml(){
 const TR_KEY='trading-track-rect',TR_OPEN='trading-track-open';
 let trk={stop:null,target:null,rect:null,on:false,sig:null,changedAt:0,busy:false,pos:null,flatEq:null,lots:[],group:{open:false,pnl:0,flatEq:null},msg:'',last:0,worker:null,fails:0};
 try{trk.rect=JSON.parse(localStorage.getItem(TR_KEY)||'null');const l=JSON.parse(localStorage.getItem(TR_OPEN)||'[]');if(Array.isArray(l))trk.lots=l}catch(e){}
+/* ---------- Suivi des trades : lecture de l'écran sur ton PC (gratuit, sans IA) ---------- */
+// 3 zones encadrées une fois : la case Position (obligatoire), le prix actuel du MES, la liste de tes ordres (stop et objectif).
+// Le texte est lu par Tesseract (reconnaissance de caractères) directement dans le navigateur.
+const ZONES=[
+  {k:'rect',t:'1/3 · Encadre le chiffre de la case « POSITION »',d:'Seulement la case avec le nombre de contrats (pas les dollars). Obligatoire.',req:true},
+  {k:'rectPx',t:'2/3 · Encadre le prix actuel du MES',d:'Le « Dernier » (last) affiché par Tradovate, par exemple dans le DOM ou en haut du graphique. Il sert à noter ton prix d\'entrée et de sortie.'},
+  {k:'rectOrd',t:'3/3 · Encadre la liste de tes ordres en attente',d:'Le module « Ordres » (ou la colonne où s\'affichent ton stop et ton objectif avec leur prix). Il sert à noter ton stop et ton objectif.'}];
+const TR_Z='trading-track-zones';
+try{const z=JSON.parse(localStorage.getItem(TR_Z)||'null');if(z){trk.rectPx=z.rectPx||null;trk.rectOrd=z.rectOrd||null}}catch(e){}
 function trackHtml(){
   if(!trk.rect)return `<div class="track"><span><b>Suivi des trades en direct</b> : l'appli note tes trades toute seule.</span><button class="btn soft" id="trSet">Activer</button></div>`;
   const q=lotsQty(),ents=trk.lots.filter(l=>l.entry!=null),avg=ents.length?ents.reduce((a,l)=>a+l.entry*l.qty,0)/ents.reduce((a,l)=>a+l.qty,0):null;
   const st=trk.pos==null?'lecture en cours…':trk.pos===0?'aucune position':(trk.pos>0?'achat ':'vente ')+Math.abs(trk.pos)+' contrat'+(Math.abs(trk.pos)>1?'s':'')+(avg!=null?(q>1?' · prix moyen ':' à ')+avg.toFixed(2):'')+(trk.stop!=null?' · stop '+trk.stop:'')+(trk.target!=null?' · objectif '+trk.target:'')+(trk.group.open&&trk.group.pnl?' · déjà encaissé '+money(trk.group.pnl):'');
   const lr=trk.lastRead,lt=lr?new Date(lr.at):null;
-  const diag=lr?`Dernière lecture ${pad(lt.getHours())}:${pad(lt.getMinutes())}:${pad(lt.getSeconds())} · position ${lr.pos==null?'illisible':lr.pos}${lr.last!=null?' · prix '+lr.last:''}`:(trk.on?'En attente de la première lecture…':'Suivi arrêté');
-  return `<div class="track"><span><span class="recdot" style="background:var(--grn)"></span>Suivi des trades : <b>${esc(st)}</b><br><span class="mute" style="font-size:12px">${esc(diag)}${trk.seen?' · vu : « '+esc(trk.seen)+' »':''}</span>${trk.thumb?'<br><img src="'+trk.thumb+'" alt="Zone lue" title="Ce que l\'appli lit" style="height:34px;max-width:160px;margin-top:4px;border:1px solid var(--line);border-radius:4px">':''}${trk.msg?'<br><span class="down" style="font-size:13px">'+esc(trk.msg)+'</span>':''}</span><button class="link" id="trSet">Régler la zone</button></div>`;
+  const diag=lr?`Dernière lecture ${pad(lt.getHours())}:${pad(lt.getMinutes())}:${pad(lt.getSeconds())} · position ${lr.pos==null?'illisible':lr.pos}${trk.px!=null?' · prix '+trk.px:''}`:(trk.on?(trk.loading?'Préparation de la lecture (1re fois : quelques secondes)…':'En attente de la première lecture…'):'Suivi arrêté');
+  const zs=(trk.rectPx?'':'zone du prix non réglée')+(trk.rectPx||trk.rectOrd?'':' · ')+(trk.rectOrd?'':'zone des ordres non réglée');
+  return `<div class="track"><span><span class="recdot" style="background:var(--grn)"></span>Suivi des trades : <b>${esc(st)}</b><br><span class="mute" style="font-size:12px">${esc(diag)}${trk.seen!=null?' · vu : « '+esc(trk.seen)+' »':''}${zs?' · '+esc(zs):''}</span>${trk.thumb?'<br><img src="'+trk.thumb+'" alt="Zone lue" title="Ce que l\'appli lit" style="height:34px;max-width:160px;margin-top:4px;border:1px solid var(--line);border-radius:4px;background:#fff">':''}${trk.msg?'<br><span class="down" style="font-size:13px">'+esc(trk.msg)+'</span>':''}</span><button class="link" id="trSet">Régler les zones</button></div>`;
 }
 async function frame(){
   const tr=capSess.stream&&capSess.stream.getVideoTracks()[0];if(!tr||tr.readyState!=='live')return null;
@@ -584,46 +594,96 @@ async function frame(){
   const v=capSess.video;return v&&v.videoWidth?v:null;
 }
 const fw=f=>f.width||f.videoWidth,fh=f=>f.height||f.videoHeight;
-function cropCanvas(f,r,scale){const W=fw(f),H=fh(f),x=r.x*W,y=r.y*H,w=Math.max(4,r.w*W),h=Math.max(4,r.h*H),c=document.createElement('canvas');c.width=Math.round(w*scale);c.height=Math.round(h*scale);c.getContext('2d').drawImage(f,x,y,w,h,0,0,c.width,c.height);return c}
+function cropCanvas(f,r,scale){const W=fw(f),H=fh(f),x=r.x*W,y=r.y*H,w=Math.max(4,r.w*W),h=Math.max(4,r.h*H),c=document.createElement('canvas');c.width=Math.round(w*scale);c.height=Math.round(h*scale);const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(f,x,y,w,h,0,0,c.width,c.height);return c}
 function signature(f){const c=cropCanvas(f,trk.rect,Math.min(2,200/(trk.rect.w*fw(f)))),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data,out=[];for(let i=0;i<d.length;i+=4)out.push((d[i]+d[i+1]+d[i+2])/3);return out}
-const b64of=c=>c.toDataURL('image/jpeg',.9).split(',')[1];
+// Prépare une zone pour la lecture : agrandie, en noir sur blanc, bien contrastée, avec une marge blanche
+function ocrCanvas(f,r){
+  const hpx=r.h*fh(f),sc=Math.max(2,Math.min(8,90/Math.max(8,hpx))),c=cropCanvas(f,r,sc),g=c.getContext('2d'),im=g.getImageData(0,0,c.width,c.height),d=im.data;
+  let sum=0;const n=d.length/4,lum=new Float32Array(n);for(let i=0;i<n;i++){lum[i]=.299*d[i*4]+.587*d[i*4+1]+.114*d[i*4+2];sum+=lum[i]}
+  const inv=sum/n<128;let lo=255,hi=0;for(let i=0;i<n;i++){const v=inv?255-lum[i]:lum[i];lum[i]=v;if(v<lo)lo=v;if(v>hi)hi=v}
+  // seuil d'Otsu
+  const hist=new Array(256).fill(0);for(let i=0;i<n;i++)hist[Math.round(lum[i])]++;
+  let tot=0;for(let t=0;t<256;t++)tot+=t*hist[t];let sB=0,wB=0,best=0,th=128;for(let t=0;t<256;t++){wB+=hist[t];if(!wB)continue;const wF=n-wB;if(!wF)break;sB+=t*hist[t];const mB=sB/wB,mF=(tot-sB)/wF,v=wB*wF*(mB-mF)*(mB-mF);if(v>best){best=v;th=t}}
+  for(let i=0;i<n;i++){const v=hi-lo<30?255:(lum[i]>th?255:0);d[i*4]=d[i*4+1]=d[i*4+2]=v;d[i*4+3]=255}
+  g.putImageData(im,0,0);
+  const o=document.createElement('canvas'),m=Math.round(Math.max(12,c.height*.25));o.width=c.width+2*m;o.height=c.height+2*m;const og=o.getContext('2d');og.fillStyle='#fff';og.fillRect(0,0,o.width,o.height);og.drawImage(c,m,m);return o;
+}
+const OCR_JS='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+let ocrP=null;
+function loadScript(src){return new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ko(new Error('Impossible de charger le lecteur d\'écran. Vérifie ta connexion.'));document.head.appendChild(s)})}
+function ocrWorker(){
+  if(!ocrP)ocrP=(async()=>{trk.loading=true;try{if(!window.Tesseract)await loadScript(OCR_JS);const w=await Tesseract.createWorker('eng');await w.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});return w}finally{trk.loading=false}})().catch(e=>{ocrP=null;throw e});
+  return ocrP;
+}
+async function ocrText(f,r){const w=await ocrWorker();const c=ocrCanvas(f,r);const res=await w.recognize(c);return {text:(res.data&&res.data.text||'').trim(),c}}
+// lecture des nombres
+const normTxt=t=>String(t||'').replace(/[−–—]/g,'-').replace(/[|]/g,'1');
+function parsePos(t){
+  const toks=normTxt(t).replace(/[,;:]/g,' ').split(/\s+/).filter(Boolean);let found=null;
+  for(let tok of toks){
+    if(/^[A-Za-z]{3,}$/.test(tok))continue;                 // mots (POSITION, Net…)
+    tok=tok.replace(/^[^\d+\-OoQD]+|[^\dOoQD]+$/g,'');
+    if(/^[+\-]?[OoQD]$/.test(tok))tok=tok.replace(/[OoQD]/,'0'); // un « O » seul = zéro
+    if(/^[+\-]?\d{1,3}$/.test(tok))found=parseInt(tok,10);
+  }
+  return found;
+}
+function parsePrices(t){const out=[];for(const m of normTxt(t).matchAll(/(\d[\d,']{2,6}[.,]\d{1,2})|(\b\d{4,5}\b)/g)){let s=(m[1]||m[2]).replace(/[ ']/g,'');if(/,\d{1,2}$/.test(s)&&!/\.\d/.test(s))s=s.replace(/\./g,'').replace(',','.');else s=s.replace(/,/g,'');const v=parseFloat(s);if(v>=500&&v<=99999)out.push(v)}return out}
+function nearPrices(list,ref){return ref==null?list:list.filter(v=>Math.abs(v-ref)<=ref*.03)} // même ordre de grandeur que le prix du MES
+async function readPx(f){if(!trk.rectPx)return null;try{const {text}=await ocrText(f,trk.rectPx);const l=parsePrices(text);const ref=trk.px;const k=nearPrices(l,ref);const v=(k.length?k:l)[0];if(v!=null)trk.px=v;return v??null}catch(e){return null}}
+async function readOrders(f,side,ref){
+  if(!trk.rectOrd||ref==null)return {stop:null,target:null};
+  try{const {text}=await ocrText(f,trk.rectOrd);const l=nearPrices(parsePrices(text),ref);
+    const below=l.filter(v=>v<ref).sort((a,b)=>b-a),above=l.filter(v=>v>ref).sort((a,b)=>a-b);
+    return side==='long'?{stop:below[0]??null,target:above[0]??null}:{stop:above[0]??null,target:below[0]??null}}catch(e){return {stop:null,target:null}}
+}
+// La reconnaissance de texte oublie souvent le signe « - » d'une position vendeuse : on le cherche nous-mêmes,
+// c'est un petit trait horizontal juste avant le nombre, sur la dernière ligne de la case.
+function hasMinus(c){
+  const g=c.getContext('2d'),W=c.width,H=c.height,d=g.getImageData(0,0,W,H).data,dark=(x,y)=>d[(y*W+x)*4]<128;
+  const rows=[];for(let y=0;y<H;y++){let n=0;for(let x=0;x<W;x++)if(dark(x,y))n++;rows.push(n)}
+  let y1=-1,y0=-1;for(let y=H-1;y>=0;y--){if(rows[y]>0&&y1<0)y1=y;if(y1>=0&&rows[y]===0){y0=y+1;break}}
+  if(y1<0)return false;if(y0<0)y0=0;const lh=y1-y0+1;
+  const cols=[];for(let x=0;x<W;x++){let n=0;for(let y=y0;y<=y1;y++)if(dark(x,y))n++;cols.push(n)}
+  let x0=cols.findIndex(v=>v>0);if(x0<0)return false;let x1=x0;while(x1<W&&cols[x1]>0)x1++;
+  let gy0=H,gy1=-1;for(let x=x0;x<x1;x++)for(let y=y0;y<=y1;y++)if(dark(x,y)){if(y<gy0)gy0=y;if(y>gy1)gy1=y}
+  const gh=gy1-gy0+1,gw=x1-x0,mid=(gy0+gy1)/2;
+  const rest=cols.slice(x1).some(v=>v>0); // il faut un chiffre après le trait
+  return rest&&gh<=lh*.35&&gw>=gh*1.5&&mid>y0+lh*.25&&mid<y1-lh*.15;
+}
+async function readPos(f){const {text,c}=await ocrText(f,trk.rect);trk.thumb=c.toDataURL('image/png');trk.seen=text.replace(/\s+/g,' ').slice(0,40);let p=parsePos(text);if(p!=null&&p>0&&!/[-−–]\s*\d/.test(text)&&hasMinus(c))p=-p;return p}
+try{if(localStorage.getItem('trading-debug'))window.__dbg={frame,ocrText,trk:()=>trk,parsePos,parsePrices}}catch(e){}
 async function trackTick(){
   if(!trk.on||!trk.rect||trk.busy||!capSess.stream||Date.now()<(trk.errUntil||0))return;
   const f=await frame();if(!f)return;
   let sg;try{sg=signature(f)}catch(e){return}
-  // changement détecté si quelques pixels du chiffre changent nettement (un « 0 » qui devient « 2 » ne touche qu'une petite partie de la zone)
+  // changement détecté si quelques pixels du chiffre changent nettement
   if(trk.sig&&trk.sig.length===sg.length){let n=0;for(let i=0;i<sg.length;i++)if(Math.abs(sg[i]-trk.sig[i])>40)n++;if(n>=Math.max(3,sg.length*.003))trk.changedAt=Date.now()}else if(trk.sig)trk.changedAt=Date.now();
   trk.sig=sg;
   const now=Date.now();
-  if((trk.changedAt&&now-trk.changedAt>1200)||(trk.pos==null&&now-trk.last>8000)){trk.changedAt=0;await trackRead(f,true);return}
-  // filet de sécurité : relecture légère de la case toute seule, toutes les 20 s (15 s en position)
-  // et une lecture complète (case + écran entier) toutes les 60 s : si la case est mal cadrée, l'écran entier rattrape la position
-  if(now-(trk.lastFull||0)>60000){trk.changedAt=0;await trackRead(f,true);return}
-  if(now-trk.last>(trk.lots.length?15000:20000))await trackRead(f,false);
+  // lecture dès que la case change, et de toute façon toutes les 3 s (gratuit : tout se passe sur ton PC)
+  if((trk.changedAt&&now-trk.changedAt>400)||now-trk.last>3000){trk.changedAt=0;await trackRead(f)}
 }
-async function trackRead(f,full,hint){
-  trk.busy=true;trk.last=Date.now();if(full)trk.lastFull=Date.now();
-  try{const crop=cropCanvas(f,trk.rect,Math.max(1,Math.min(4,240/(trk.rect.w*fw(f))))),imgs=[{media_type:'image/jpeg',data:b64of(crop)}];
-    if(full){const fc=document.createElement('canvas'),sc=Math.min(1,1920/fw(f));fc.width=Math.round(fw(f)*sc);fc.height=Math.round(fh(f)*sc);fc.getContext('2d').drawImage(f,0,0,fc.width,fc.height);imgs.push({media_type:'image/jpeg',data:b64of(fc)})}
-    let r=await fn('read',{images:imgs});trk.thumb=crop.toDataURL('image/jpeg',.7);trk.seen=r.seen||'';
-    if(full&&r.box_ok===false)trk.msg='La zone verte ne montre pas la case Position : clique sur « Régler la zone ».';
-    // la relecture légère a vu un changement : on relit tout l'écran pour avoir le prix et le stop
-    if(!full&&r.position!=null&&r.position!==lotsSigned()){
-      // on relit la case une 2e fois pour confirmer (évite un faux trade sur une mauvaise lecture)
-      const r2=await fn('read',{images:imgs});
-      if(r2.position!==r.position){trk.busy=false;return}
-      trk.busy=false;return await trackRead(f,true,r.position)}
-    if(!full&&r.position!=null){trk.fails=0;trk.lastRead={at:Date.now(),pos:r.position,last:trk.lastRead?.last??null};trk.pos=r.position;return}
-    // la case Position (lue et confirmée 2 fois) fait foi : l'écran entier ne sert qu'au prix, au stop et à l'objectif
-    if(hint!=null&&r.position!==hint)r.position=hint;
-    if(full&&r.position==null){const r1=await fn('read',{images:[imgs[0]]});if(r1.position!=null)r.position=r1.position}
-    if(r.position==null){trk.lastRead={at:Date.now(),pos:null};trk.fails++;trk.msg=trk.fails>2?'Je n\'arrive pas à lire la case Position : règle la zone.':'';return}
-    trk.fails=0;if(r.box_ok!==false)trk.msg='';
-    // le solde lu à l'écran n'est jamais utilisé : il peut appartenir à un autre compte ou être mal lu. Le solde ne vient que de tes trades.
-    const eq=null;
-    trk.lastRead={at:Date.now(),pos:r.position,last:r.last,eq};
-    applyPos(r.position,r.last,eq,r.stop,r.target);
-  }catch(e){trk.msg=niceErr(e.message);trk.errUntil=Date.now()+(/credit/i.test(e.message)?120000:30000)}
+async function trackRead(f){
+  trk.busy=true;trk.last=Date.now();
+  try{
+    let p=await readPos(f);
+    if(p==null){trk.lastRead={at:Date.now(),pos:null};trk.fails++;trk.msg=trk.fails>3?'Je n\'arrive pas à lire la case Position : clique sur « Régler les zones ».':'';return}
+    const cur=lotsSigned();
+    if(p!==cur||trk.pos==null){
+      // on relit une 2e fois sur une image toute fraîche pour confirmer (évite un faux trade sur une mauvaise lecture)
+      await new Promise(r=>setTimeout(r,250));const f2=await frame();if(!f2)return;
+      const p2=await readPos(f2);if(p2!==p){trk.lastRead={at:Date.now(),pos:trk.pos};return}
+      f=f2;
+    }
+    trk.fails=0;trk.msg='';
+    const px=(p!==cur||trk.pos==null||Date.now()-(trk.pxAt||0)>5000)?await readPx(f):trk.px;trk.pxAt=Date.now();
+    let stop=null,target=null;
+    if(p!==0&&(p!==cur||Date.now()-(trk.ordAt||0)>8000)){trk.ordAt=Date.now();const side=p>0?'long':'short',ref=trk.lots.find(l=>l.entry!=null)?.entry??px;({stop,target}=await readOrders(f,side,ref))}
+    else if(p!==0){stop=trk.stop;target=trk.target}
+    trk.lastRead={at:Date.now(),pos:p};
+    applyPos(p,px,null,stop,target);
+  }catch(e){trk.msg=niceErr(e.message);trk.errUntil=Date.now()+15000}
   finally{trk.busy=false;const el=$('sessCard');if(el&&tab==='desk'&&!document.activeElement?.matches('input,textarea,select'))render()}
 }
 // Chaque contrat ajouté devient une « ligne » (entrée, heure). Quand la position baisse, les plus anciennes se ferment
@@ -673,20 +733,28 @@ function applyPos(p,last,eq,stop,target){
   if(said.length)speak(said.join('. ')+'.');
 }
 function trackStart(){
-  if(!trk.rect||!capSess.stream)return;trk.on=true;trk.first=true;trk.lastRead=null;trk.sig=null;trk.pos=null;trk.last=0;trk.fails=0;
+  if(!trk.rect||!capSess.stream)return;trk.on=true;trk.first=true;trk.lastRead=null;trk.sig=null;trk.pos=null;trk.last=0;trk.fails=0;ocrWorker().catch(e=>{trk.msg=niceErr(e.message)});
 }
 function trackStop(){trk.on=false;trk.sig=null;trk.pos=null}
 async function calibrate(){
   const f=await frame();if(!f){capMsg='Le partage d\'écran n\'est pas actif.';render();return}
   const cv=$('calCv'),g=cv.getContext('2d');cv.width=fw(f);cv.height=fh(f);g.drawImage(f,0,0);const snap=g.getImageData(0,0,cv.width,cv.height);
-  let a=null,r=null;$('calOk').disabled=true;$('calib').classList.add('on');
+  const got={rect:trk.rect,rectPx:trk.rectPx||null,rectOrd:trk.rectOrd||null};let step=0,a=null,r=null;
+  const COL=['#22c55e','#3b82f6','#f59e0b'];
+  const box=(z,i,fill)=>{if(!z)return;g.strokeStyle=COL[i];g.lineWidth=Math.max(2,cv.width/500);if(fill){g.fillStyle=COL[i]+'33';g.fillRect(z.x*cv.width,z.y*cv.height,z.w*cv.width,z.h*cv.height)}g.strokeRect(z.x*cv.width,z.y*cv.height,z.w*cv.width,z.h*cv.height)};
+  const draw=()=>{g.putImageData(snap,0,0);ZONES.forEach((z,i)=>{if(i!==step)box(got[z.k],i,false)});box(r,step,true)};
+  const show=()=>{const z=ZONES[step];$('calT').textContent=z.t;$('calD').textContent=z.d;r=got[z.k];$('calSkip').hidden=!!z.req;$('calOk').textContent=step<ZONES.length-1?'Zone suivante':'Enregistrer';$('calOk').disabled=!r;draw()};
   const pt=e=>{const b=cv.getBoundingClientRect();return {x:(e.clientX-b.left)/b.width,y:(e.clientY-b.top)/b.height}};
-  const draw=()=>{g.putImageData(snap,0,0);if(!r)return;g.strokeStyle='#22c55e';g.lineWidth=Math.max(2,cv.width/500);g.fillStyle='rgba(34,197,94,.18)';g.fillRect(r.x*cv.width,r.y*cv.height,r.w*cv.width,r.h*cv.height);g.strokeRect(r.x*cv.width,r.y*cv.height,r.w*cv.width,r.h*cv.height)};
   cv.onpointerdown=e=>{a=pt(e);r=null;cv.setPointerCapture(e.pointerId)};
   cv.onpointermove=e=>{if(!a)return;const b=pt(e);r={x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w:Math.abs(b.x-a.x),h:Math.abs(b.y-a.y)};draw()};
   cv.onpointerup=()=>{a=null;$('calOk').disabled=!(r&&r.w*cv.width>6&&r.h*cv.height>6)};
+  const next=keep=>{got[ZONES[step].k]=keep?r:null;if(step<ZONES.length-1){step++;show();return}
+    trk.rect=got.rect;trk.rectPx=got.rectPx;trk.rectOrd=got.rectOrd;
+    try{localStorage.setItem(TR_KEY,JSON.stringify(got.rect));localStorage.setItem(TR_Z,JSON.stringify({rectPx:got.rectPx,rectOrd:got.rectOrd}))}catch(e){}
+    $('calib').classList.remove('on');trackStart();render();if(voiceOn)speak('Suivi des trades activé.')};
   $('calCancel').onclick=()=>$('calib').classList.remove('on');
-  $('calOk').onclick=()=>{trk.rect=r;try{localStorage.setItem(TR_KEY,JSON.stringify(r))}catch(e){}$('calib').classList.remove('on');trackStart();render();if(voiceOn)speak('Suivi des trades activé.')};
+  $('calOk').onclick=()=>next(true);$('calSkip').onclick=()=>next(false);
+  $('calib').classList.add('on');show();ocrWorker().catch(()=>{});
 }
 async function storage(path,opt){await fresh();const r=await fetch(CFG.url+'/storage/v1/'+path,{...opt,headers:{apikey:CFG.anonKey,Authorization:'Bearer '+session.access_token,...(opt&&opt.headers||{})}});if(!r.ok)throw new Error('Stockage '+r.status+' : '+(await r.text()).slice(0,120));return r}
 async function saveCapture(blob,label,day){
@@ -774,26 +842,19 @@ function bindDesk(){
 
 /* ---------- vue Coach ---------- */
 const fmtAi=t=>esc(t).replace(/^#{1,3}\s*(.+)$/gm,'<b>$1</b>').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
+const COACH_URL='https://claude.ai/artifact/XvBBohWDmZAgbZkHBcFFQs';
+// Le coach tourne maintenant dans une page Claude, sur ton abonnement : gratuit, même IA, même analyse.
 function coachView(){
-  const st=settings();
   return `<div class="cols"><div>
-    <h2>Ton plan</h2>
+    <h2>Le coach</h2>
     <div class="card">
-      <label class="drop" for="shotIn"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.5"/></svg><b>Ajouter des captures d'écran</b><span style="font-size:13px">1 min, 30 min, 4h… jusqu'à 5 images · ou <b>Ctrl + V</b> pour coller</span></label>${PASTE_OK?'<div class="row" style="margin-top:8px">'+pasteBtn('pasteC')+'</div>':''}
-      <input type="file" id="shotIn" accept="image/*" multiple hidden>
-      <div class="thumbs" id="thumbs">${shots.map((s,i)=>`<div><img src="data:image/jpeg;base64,${s.data}" alt="Capture ${i+1}"><button data-rm="${i}" aria-label="Retirer">×</button></div>`).join('')}</div>
-      <label class="f">Mon plan pour la session<textarea id="plan" placeholder="Ex. : acheter la zone 7345-7355 au retour sur le VWAP, stop sous le VWAP à 7338, objectif plus haut du jour 7379.">${esc(getDoc('drafts','plan')?.text||'')}</textarea></label>
-      <div class="row">${TTS?`<label class="autoread" style="margin:0 0 4px;width:100%"><input type="checkbox" id="autoRead" ${autoRead()?'checked':''}> Lire l'analyse à voix haute dès qu'elle arrive</label>`:''}${SR?'<button type="button" class="btn ghost mic" id="micPlan"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Dicter mon plan</span></button>':''}<button class="btn" id="askBtn" ${coachBusy?'disabled':''}>Analyser mon plan</button>${turns.length?'<button class="btn ghost" id="newBtn">Nouvelle analyse</button>':''}</div>
+      <p style="margin:0 0 12px">Le coach s'ouvre dans Claude et utilise <b>ton abonnement Claude</b> : plus rien à payer à côté. Même analyse qu'avant : tu colles tes captures (<b>Ctrl + V</b>), tu écris ou dictes ton plan, il te répond, dessine son plan sur tes graphiques et peut te le lire à voix haute.</p>
+      <p style="margin:0 0 14px" class="mute">Il reprend tout seul ta stratégie, ton solde, ta perte max du jour et les annonces depuis cette appli.</p>
+      <a class="btn" href="${COACH_URL}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none">Ouvrir le coach</a>
     </div>
-    <h2>Analyse</h2>
-    <div id="chat">${turns.length?turns.map((t,i)=>i===0?`<div class="bubble me">${esc(t.content)}</div>`:(t.role==='user'?`<div class="bubble me">${esc(t.content)}</div>`:`<div class="bubble ai">${fmtAi(t.content)}${TTS?`<div><button class="say${sayingIdx===i?' on':''}" data-say="${i}">${SPK}<span>${sayingIdx===i?'Arrêter la lecture':'Écouter l\'analyse'}</span></button></div>`:''}</div>${(t.charts||[]).length?`<div class="plans">${t.charts.map((c,j)=>`<figure><canvas data-chart="${i}_${j}" aria-label="Capture annotée par le coach"></canvas><figcaption><b>Le plan du coach · capture ${esc(c.image||j+1)}</b><span class="legend"><span><i style="background:#ff4d63"></i>résistance / stop</span><span><i style="background:#22c55e"></i>support / objectif</span><span><i style="background:#3b82f6"></i>entrée</span><span><i style="background:#f59e0b"></i>scénario 2 h</span></span></figcaption></figure>`).join('')}</div>`:''}`)).join(''):'<p class="empty">Ajoute tes captures et ton plan : le coach te donne la tendance, les niveaux, ce qui tient et ce qui coince dans ton plan.</p>'}
-      ${coachBusy?'<div class="wait"><div class="spin"></div>Le coach regarde tes graphiques…</div>':''}
-      ${coachErr?'<p class="msg">'+esc(coachErr)+'</p>':''}</div>
-    ${turns.length&&!coachBusy?'<div class="ask"><input id="q" placeholder="Une question sur l\'analyse ?" enterkeyhint="send">'+(SR?'<button type="button" class="btn ghost mic ico" id="micQ" aria-label="Dicter la question"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span hidden></span></button>':'')+'<button class="btn" id="qBtn">Envoyer</button></div>':''}
-    <p class="msg" id="micMsg"></p>
   </div><div class="side">
     <h2>Ma stratégie <small>le coach s'en sert</small></h2>
-    <div class="card"><label class="f" style="margin-top:0"><textarea id="strat" style="min-height:240px">${esc(st.strategy)}</textarea></label><p class="note" id="stratNote">Enregistrée automatiquement.</p></div>
+    <div class="card"><label class="f" style="margin-top:0"><textarea id="strat" style="min-height:240px">${esc(settings().strategy)}</textarea></label><p class="note" id="stratNote">Enregistrée automatiquement.</p></div>
   </div></div>`;
 }
 function system(){
@@ -847,13 +908,6 @@ function drawPlan(cv,b64,c){
       g.beginPath();g.arc(pts[0].x,pts[0].y,5*u,0,7);g.fill();tag(Math.min(pts[0].x,W-140*u),Math.max(f*1.4,Math.min(...pts.map(p=>p.y))-f*1.6),'Scénario 2 h','#d97706')}
   };img.src='data:image/jpeg;base64,'+b64;
 }
-async function runCoach(images){
-  coachBusy=true;coachErr='';render();
-  try{const {text}=await fn('coach',{system:system(),messages:turns.map(({role,content})=>({role,content})),images});const pr=parseCharts(text||'');if(!pr.text&&!pr.charts.length)throw new Error('IA : le coach a renvoyé une réponse vide. Réessaie.');turns.push({role:'assistant',content:pr.text||'Le coach n\'a pas écrit de texte, mais son plan est dessiné sur ta capture ci-dessous.',charts:pr.charts});if(autoRead())setTimeout(()=>readTurn(turns.length-1),300)}
-  catch(e){turns.pop();coachErr=/IA :|Clé/.test(e.message)?'Le coach ne répond pas : '+e.message:niceErr(e.message)}
-  coachBusy=false;render();
-  const c=$('chat');if(c)c.lastElementChild?.scrollIntoView({behavior:'smooth',block:'start'});
-}
 let stratT=null,planT=null;
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec=null;
@@ -869,21 +923,7 @@ function dictate(btn,field,after){
   try{r.start();rec=r;btn.classList.add('on');if(lab&&old)lab.textContent='J\'écoute… touche pour arrêter'}catch(e){msg('Impossible de lancer la dictée.')}
 }
 function bindCoach(){
-  const pc=$('pasteC');if(pc)pc.onclick=pasteClipboard;
-  $('shotIn').onchange=async e=>{const fs=[...e.target.files].slice(0,5-shots.length);for(const f of fs){try{shots.push(await shrink(f))}catch(x){coachErr='Une image n\'a pas pu être lue.'}}render()};
-  $('thumbs').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{shots.splice(+b.dataset.rm,1);render()});
-  $('plan').oninput=e=>{clearTimeout(planT);const v=e.target.value;planT=setTimeout(()=>put('drafts','plan',{text:v}),700)};
   $('strat').oninput=e=>{clearTimeout(stratT);$('stratNote').textContent='…';const v=e.target.value;stratT=setTimeout(()=>{put('settings','main',{...settings(),strategy:v});const n=$('stratNote');if(n)n.textContent='Enregistrée.'},800)};
-  $('askBtn').onclick=()=>{if(rec)rec.stop();const p=$('plan').value.trim();if(!p&&!shots.length){coachErr='Ajoute au moins une capture ou ton plan.';render();return}
-    turns=[{role:'user',content:(p?'Mon plan : '+p:'Je n\'ai pas encore écrit de plan : analyse mes graphiques.')+(shots.length?'\n('+shots.length+' capture(s) jointe(s))':''),withShots:shots.length}];runCoach(shots)};
-  const nb=$('newBtn');if(nb)nb.onclick=()=>{if(TTS)speechSynthesis.cancel();sayingIdx=-1;turns=[];shots=[];coachErr='';render()};
-  document.querySelectorAll('[data-say]').forEach(b=>b.onclick=()=>readTurn(+b.dataset.say));
-  const ar=$('autoRead');if(ar)ar.onchange=()=>{try{localStorage.setItem('trading-autoread',ar.checked?'1':'0')}catch(e){}};
-  document.querySelectorAll('[data-chart]').forEach(cv=>{const [i,j]=cv.dataset.chart.split('_').map(Number),c=turns[i]?.charts?.[j],sh=c&&shots[(+c.image||j+1)-1];if(!sh){cv.closest('figure').hidden=true;return}drawPlan(cv,sh.data,c);cv.onclick=()=>{$('zoomImg').src=cv.toDataURL('image/jpeg',.9);$('zoom').classList.add('on')}});
-  const mp=$('micPlan');if(mp)mp.onclick=()=>dictate(mp,$('plan'),v=>put('drafts','plan',{text:v}));
-  const mq=$('micQ');if(mq)mq.onclick=()=>dictate(mq,$('q'));
-  const q=$('q'),qb=$('qBtn');
-  if(qb){const send=()=>{const v=q.value.trim();if(!v)return;turns.push({role:'user',content:v});runCoach(shots)};qb.onclick=send;q.onkeydown=e=>{if(e.key==='Enter')send()}}
 }
 
 /* ---------- vue Journal ---------- */
@@ -1056,13 +1096,26 @@ const markSpoken=k=>{const st=spokenSet();st.add(k);try{localStorage.setItem(SPO
 const wasOn=()=>{try{return localStorage.getItem('trading-voice')==='1'}catch(e){return false}};
 function frVoice(){const vs=speechSynthesis.getVoices().filter(v=>/^fr/i.test(v.lang));return vs.find(v=>/google|denise|henri|audrey|thomas|amelie|natural/i.test(v.name))||vs[0]||null}
 const sayNum=t=>String(t||'').replace(/(\d)\.(\d)/g,'$1,$2');
-function speak(text){if(!TTS)return;const u=new SpeechSynthesisUtterance(sayNum(text));u.lang='fr-FR';const v=frVoice();if(v)u.voice=v;u.rate=1.02;speechSynthesis.speak(u)}
+function speak(text,lang){if(!TTS)return;const en=lang==='en';const u=new SpeechSynthesisUtterance(en?text:sayNum(text));u.lang=en?'en-US':'fr-FR';const v=en?speechSynthesis.getVoices().find(v=>/^en/i.test(v.lang)):frVoice();if(v)u.voice=v;u.rate=1.02;speechSynthesis.speak(u)}
+/* ---------- Traduction anglais → français, faite par Chrome sur le PC (gratuit) ---------- */
+let trl=null,trlP=null,trlNo=false;const trCache=new Map();
+function getTranslator(){
+  if(trl)return Promise.resolve(trl);if(trlNo||!('Translator' in self))return Promise.resolve(null);
+  if(!trlP)trlP=(async()=>{const a=await Translator.availability({sourceLanguage:'en',targetLanguage:'fr'});if(a==='unavailable'){trlNo=true;return null}
+    if(a!=='available'&&!(navigator.userActivation&&navigator.userActivation.isActive))return null; // 1er téléchargement : il faut un clic
+    trl=await Translator.create({sourceLanguage:'en',targetLanguage:'fr'});return trl})().catch(()=>null).finally(()=>{trlP=null});
+  return trlP;
+}
+const prepEn=t=>String(t).replace(/\by\/y\b/gi,'year on year').replace(/\bm\/m\b/gi,'month on month').replace(/\bq\/q\b/gi,'quarter on quarter').replace(/\bvs\.?\s/gi,'versus ').replace(/\bexp\.?(?=\W|$)/gi,'expected').replace(/\bprev\.?(?=\W|$)/gi,'previous').replace(/(\d)K\b/g,'$1 thousand').replace(/(\d)M\b/g,'$1 million').replace(/(\d)B\b/g,'$1 billion').replace(/\bbps\b/gi,'basis points');
+async function toFr(t){if(!t)return null;if(trCache.has(t))return trCache.get(t);const tr=await getTranslator();if(!tr)return null;try{const f=await tr.translate(prepEn(t));trCache.set(t,f);return f}catch(e){return null}}
+// lit une phrase anglaise en français si Chrome sait traduire, sinon en anglais
+async function sayEn(prefix,t){const f=await toFr(t);if(f)speak(prefix+f);else speak((prefix?prefix:'')+t,'en')}
 function voiceTick(){
   if(!voiceOn)return;
   const d=today(),n=nowMin(),said=spokenSet();
   for(const e of evs().filter(x=>x.date===d)){
     const t=mins(e.time);if(t==null)continue;const left=t-n,name=e.title,k=e.time+'_'+(e.short||e.title);
-    if(e.actual){if(!said.has(k+'_pub')){markSpoken(k+'_pub');speak(`${name}, publié : ${e.actual}.${e.forecast?' Prévu : '+e.forecast+'.':''}${e.comment?' '+e.comment:''}`)}continue}
+    if(e.actual){if(!said.has(k+'_pub')){markSpoken(k+'_pub');if(e.lang==='en')sayEn(name+', publié : ',e.actual);else speak(`${name}, publié : ${e.actual}.${e.forecast?' Prévu : '+e.forecast+'.':''}${e.comment?' '+e.comment:''}`)}continue}
     if(isBig(e)){
       for(const m of [15,5,1])if(left<=m&&left>m-5&&left>0&&!said.has(k+'_'+m)){[15,5,1].filter(x=>x>=m).forEach(x=>markSpoken(k+'_'+x));speak(`Attention, grosse annonce dans ${left} minute${left>1?'s':''} : ${name}.${e.forecast?' Prévu : '+e.forecast+'.':''}`);break}
       if(left<=0&&left>-3&&!said.has(k+'_0')){markSpoken(k+'_0');speak(`C'est l'heure : ${name}. Prudence, ça peut bouger fort.`)}
@@ -1078,6 +1131,7 @@ async function refreshBrief(){
 }
 async function keepAwake(){try{if('wakeLock' in navigator&&!wake){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>{wake=null})}}catch(e){}}
 function setVoice(on){
+  if(on)getTranslator();
   voiceOn=on;try{localStorage.setItem('trading-voice',on?'1':'0')}catch(e){}
   clearInterval(voiceT);
   if(on){speechSynthesis.cancel();const nx=nextBig();speak('Voix de session activée.'+(nx&&nx.date===today()?' Prochaine grosse annonce à '+nx.time.replace(':',' heures ')+' : '+nx.title+'.':' Pas de grosse annonce prévue pour le reste de la journée.'));
@@ -1094,13 +1148,15 @@ const NSEEN='trading-news-seen';
 function newsSeen(){try{return new Set(JSON.parse(localStorage.getItem(NSEEN)||'[]'))}catch(e){return new Set()}}
 function liveHtml(){
   const l=liveNews.slice(0,14);
+  const trBtn=('Translator' in self)&&!trl&&!trlNo&&l.length?'<p class="note" style="margin:8px 0 0"><button class="link" id="nTr">Traduire les infos en français</button> (Chrome télécharge la traduction une fois, gratuitement)</p>':'';
   if(!l.length)return `<p class="empty">${newsErr?esc(newsErr):newsAt?'Pas d\'info importante ces 4 dernières heures.':'Chargement des infos…'}</p>`;
-  return `<ul class="news live">${l.map(x=>{const d=new Date(x.at);return `<li class="i${x.impact}${newsFresh.has(x.id)?' new':''}"><span class="hm">${pad(d.getHours())}:${pad(d.getMinutes())}</span><div>${x.impact>=3?'<span class="lbl r">URGENT</span> ':''}<b>${esc(x.fr)}</b><small title="${esc(x.title)}">${esc(x.src)}</small></div></li>`}).join('')}</ul>`;
+  return `<ul class="news live">${l.map(x=>{const d=new Date(x.at);return `<li class="i${x.impact}${newsFresh.has(x.id)?' new':''}"><span class="hm">${pad(d.getHours())}:${pad(d.getMinutes())}</span><div>${x.impact>=3?'<span class="lbl r">URGENT</span> ':''}<b>${esc(trCache.get(x.title)||x.title)}</b><small title="${esc(x.title)}">${esc(x.src)}${trCache.has(x.title)?'':' · en anglais'}</small></div></li>`}).join('')}</ul>${trBtn}`;
 }
 async function pollNews(){
   if(!session||newsBusy||(document.hidden&&!voiceOn))return;
   newsBusy=true;
   try{const r=await fn('news');liveNews=(r.items||[]).sort((a,b)=>b.at-a.at);newsErr='';newsAt=Date.now();
+    for(const x of liveNews.slice(0,14))await toFr(x.title);
     const seen=newsSeen(),lvl=newsLvl(),now=Date.now(),toSay=[];newsFresh=new Set();
     for(const x of liveNews.slice().reverse()){
       if(seen.has(x.id))continue;seen.add(x.id);
@@ -1113,11 +1169,12 @@ async function pollNews(){
     newsFirst=false;
     // à l'activation de la voix : on rappelle la dernière info urgente de moins de 10 min
     if(newsIntro&&voiceOn){newsIntro=false;const u=liveNews.find(x=>x.impact>=3&&now-x.at<10*60000);if(u&&!toSay.includes(u))toSay.unshift(u)}
-    for(const x of toSay.slice(-4))speak((x.impact>=3?'Urgent. ':'Info. ')+x.fr);
+    for(const x of toSay.slice(-4))await sayEn(x.impact>=3?'Urgent. ':'Info. ',x.title);
   }catch(e){newsErr='Infos indisponibles pour l\'instant ('+niceErr(e.message)+').'}
   finally{newsBusy=false;const c=$('liveCard');if(c)c.innerHTML=liveHtml()}
 }
 setInterval(()=>{if(voiceOn||Date.now()-newsAt>110000)pollNews()},45000);
+document.addEventListener('click',async e=>{if(e.target&&e.target.id==='nTr'){e.target.textContent='Téléchargement de la traduction…';await getTranslator();for(const x of liveNews.slice(0,14))await toFr(x.title);const c=$('liveCard');if(c)c.innerHTML=liveHtml()}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-newsAt>60000)pollNews()});
 function renderVoice(){
   const el=$('voice');if(!session||!TTS){el.innerHTML='';return}
