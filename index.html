@@ -964,21 +964,6 @@ function bindDesk(){
 
 /* ---------- vue Coach ---------- */
 const fmtAi=t=>esc(t).replace(/^#{1,3}\s*(.+)$/gm,'<b>$1</b>').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
-const COACH_URL='https://claude.ai/artifact/XvBBohWDmZAgbZkHBcFFQs';
-// Le coach tourne maintenant dans une page Claude, sur ton abonnement : gratuit, même IA, même analyse.
-function coachView(){
-  return `<div class="cols"><div>
-    <h2>Le coach</h2>
-    <div class="card">
-      <p style="margin:0 0 12px">Le coach s'ouvre dans Claude et utilise <b>ton abonnement Claude</b> : plus rien à payer à côté. Même analyse qu'avant : tu colles tes captures (<b>Ctrl + V</b>), tu écris ou dictes ton plan, il te répond, dessine son plan sur tes graphiques et peut te le lire à voix haute.</p>
-      <p style="margin:0 0 14px" class="mute">Il reprend tout seul ta stratégie, ton solde, ta perte max du jour et les annonces depuis cette appli.</p>
-      <a class="btn" href="${COACH_URL}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;text-decoration:none">Ouvrir le coach</a>
-    </div>
-  </div><div class="side">
-    <h2>Ma stratégie <small>le coach s'en sert</small></h2>
-    <div class="card"><label class="f" style="margin-top:0"><textarea id="strat" style="min-height:240px">${esc(settings().strategy)}</textarea></label><p class="note" id="stratNote">Enregistrée automatiquement.</p></div>
-  </div></div>`;
-}
 function system(){
   const st=settings(),d=today(),n=new Date();
   const up=evs().filter(e=>e.date>=d).slice(0,10).map(e=>`${e.date} ${e.time} ${e.title} (${isBig(e)?'GROSSE ANNONCE':'à surveiller'})${e.forecast?', prévu '+e.forecast:''}`).join('\n')||'aucune';
@@ -1044,8 +1029,117 @@ function dictate(btn,field,after){
   r.onend=()=>{rec=null;field.value=(base+fin).trim();btn.classList.remove('on');if(lab&&old)lab.textContent=old;after&&after(field.value)};
   try{r.start();rec=r;btn.classList.add('on');if(lab&&old)lab.textContent='J\'écoute… touche pour arrêter'}catch(e){msg('Impossible de lancer la dictée.')}
 }
+/* ---------- Coach en direct : l'IA de Chrome (Gemini Nano, sur ton PC, gratuite) regarde tes écrans et écoute ton plan ---------- */
+const COACH_URL='https://claude.ai/artifact/XvBBohWDmZAgbZkHBcFFQs';
+let nano={state:'?',pct:0,sess:null},coachScreens=[],coachTalking=false;
+const NANO_OPTS={expectedInputs:[{type:'text',languages:['en']},{type:'image'}],expectedOutputs:[{type:'text',languages:['en']}]};
+async function nanoCheck(){
+  if(!('LanguageModel' in self)){nano.state='none';return}
+  try{nano.state=await LanguageModel.availability(NANO_OPTS)}catch(e){nano.state='none'}
+}
+function coachSys(){
+  const st=settings(),d=today(),n=new Date(),RP=riskPlan();
+  const up=evs().filter(e=>e.date===d&&mins(e.time)>=nowMin()-5).slice(0,8).map(e=>`${e.time} ${e.title}${isBig(e)?' (MAJOR)':''}${e.forecast?', forecast '+e.forecast:''}`).join('; ')||'none';
+  const pnl=tradesSorted().filter(t=>t.date===d).reduce((a,t)=>a+tradeCalc(t).usd,0);
+  const pos=trk.pos?`Current position: ${trk.pos>0?'LONG':'SHORT'} ${Math.abs(trk.pos)} MES${trk.lots[0]?.entry!=null?' at '+trk.lots[0].entry:''}${trk.stop!=null?', stop '+trk.stop:''}${trk.target!=null?', target '+trk.target:''}.`:'No open position.';
+  return `You are a strict, honest, concrete trading coach for a scalper trading MES (micro E-mini S&P 500 futures) on the 1-minute chart. He sends screenshots of his Tradovate screens and tells you (in French) what he wants to do. Answer in short plain sentences, no tables, with exactly these sections, each starting with its title on its own line:
+Trend: short term and longer term, from what you see.
+Key levels: the important prices you can read on the screens.
+Your idea - what works:
+Your idea - what is wrong:
+Possible entries: with the stop in points.
+Watch out: news, time of day, risk.
+Verdict: one sentence, GO or WAIT or NO, and why.
+Rules: say clearly if the idea is bad or forces a trade. His stop must be 10 points maximum (15 at most). Never invent prices: if you cannot read a price on the screenshot, say so. Prices are around ${trk.px?Math.round(trk.px):'7000 to 8000'} points, one point is worth $5 per contract. End by reminding him the decision is his.
+His strategy (in French): ${st.strategy}
+Today ${d}, Paris time ${pad(n.getHours())}:${pad(n.getMinutes())}. Today's result: ${pnl.toFixed(2)} $. Max loss for this session: ${RP.lim.toFixed(2)} $ (${(RP.lim+Math.min(0,pnl)).toFixed(2)} $ left). ${pos} Upcoming news (Paris time): ${up}.`;
+}
+async function grabScreens(){
+  const out=[],streams=[capSess.stream,...coachScreens].filter(s=>s&&s.getVideoTracks()[0]&&s.getVideoTracks()[0].readyState==='live');
+  for(const s of streams){
+    try{const tr=s.getVideoTracks()[0];let bm=null;if('ImageCapture' in window){try{bm=await new ImageCapture(tr).grabFrame()}catch(e){}}
+      if(!bm){const v=document.createElement('video');v.muted=true;v.srcObject=s;await v.play();await new Promise(r=>setTimeout(r,200));bm=v}
+      const w=bm.width||bm.videoWidth,h=bm.height||bm.videoHeight,sc=Math.min(1,1600/w),c=document.createElement('canvas');c.width=Math.round(w*sc);c.height=Math.round(h*sc);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);out.push(c)}catch(e){}
+  }
+  for(const sh of shots){const img=new Image();img.src='data:image/jpeg;base64,'+sh.data;await img.decode().catch(()=>{});const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;c.getContext('2d').drawImage(img,0,0);out.push(c)}
+  return out;
+}
+async function nanoSession(){
+  if(nano.sess)return nano.sess;
+  nano.sess=await LanguageModel.create({...NANO_OPTS,initialPrompts:[{role:'system',content:coachSys()}],monitor(m){m.addEventListener('downloadprogress',e=>{nano.state='downloading';nano.pct=Math.round(e.loaded*100);if(tab==='coach')render()})}});
+  nano.state='available';return nano.sess;
+}
+async function askCoach(said,withScreens){
+  if(!('LanguageModel' in self)){coachErr='L\'IA de Chrome n\'est pas disponible dans ce navigateur. Mets Chrome à jour (version 148 ou plus).';render();return}
+  coachBusy=true;coachErr='';turns.push({role:'user',content:said||'Analyse mes écrans.'});render();
+  try{
+    const imgs=withScreens?await grabScreens():[];
+    if(withScreens&&!imgs.length)throw new Error('Aucun écran partagé : lance ta session ou clique sur « Partager mon écran ».');
+    if(withScreens)nano.sess=null; // nouvelle analyse = nouveau regard (contexte à jour)
+    const s=await nanoSession();
+    const content=[{type:'text',value:withScreens?`The trader says (in French): "${said||'Analyse my screens and tell me what you would do.'}". Here ${imgs.length>1?'are '+imgs.length+' screenshots':'is a screenshot'} of his screen${imgs.length>1?'s':''}, taken right now.`:`The trader asks (in French): "${said}"`},...imgs.map(c=>({type:'image',value:c}))];
+    let en='';const ai={role:'assistant',content:'…',en:''};turns.push(ai);render();
+    const stream=s.promptStreaming([{role:'user',content}]);
+    for await(const chunk of stream){en+=chunk;ai.en=en;ai.content=en;const bs=document.querySelectorAll('#chat .bubble.ai'),b=bs[bs.length-1];if(b)b.textContent=en}
+    const fr=await toFr(en.replace(/\*\*/g,''));
+    ai.content=fr?frHeads(fr):en;
+    if(autoRead())setTimeout(()=>readTurn(turns.length-1),200);
+  }catch(e){if(turns[turns.length-1].role==='assistant')turns.pop();coachErr=/download|user gesture|activation/i.test(e.message||'')?'L\'IA de Chrome doit d\'abord se télécharger : clique sur « Installer l\'IA du coach ».':(e.message||'Le coach n\'a pas pu répondre.')}
+  coachBusy=false;render();
+  const c=$('chat');if(c)c.lastElementChild?.scrollIntoView({behavior:'smooth',block:'start'});
+}
+// titres des parties traduits proprement
+function frHeads(t){return t.replace(/^\s*(Tendance|Trend)\s*:/gim,'**Tendance** :').replace(/^\s*(Niveaux clés|Niveaux importants|Key levels)\s*:/gim,'**Niveaux importants** :').replace(/^\s*(Votre|Ton|Ta) idée\s*[-–]\s*ce qui (fonctionne|marche)\s*:/gim,'**Ton idée : ce qui tient** :').replace(/^\s*(Votre|Ton|Ta) idée\s*[-–]\s*ce qui (ne va pas|est faux|cloche|ne fonctionne pas)\s*:/gim,'**Ton idée : ce qui coince** :').replace(/^\s*(Entrées possibles|Points d'entrée possibles)\s*:/gim,'**Entrées possibles** :').replace(/^\s*(Attention|Faites attention|Fais attention)\s*:/gim,'**Attention** :').replace(/^\s*(Verdict)\s*:/gim,'**Verdict** :').replace(/\bvous\b/gi,'tu').replace(/\bvotre\b/gi,'ton').replace(/\bvos\b/gi,'tes')}
+function coachView(){
+  const st=settings(),scr=[capSess.stream,...coachScreens].filter(s=>s&&s.getVideoTracks()[0]?.readyState==='live').length;
+  const ia=nano.state==='available'?'<span class="up">IA du coach prête</span>':nano.state==='downloading'?`Téléchargement de l'IA du coach… ${nano.pct||0} %`:nano.state==='downloadable'?'<button class="btn soft" id="nanoGet">Installer l\'IA du coach (une seule fois)</button>':nano.state==='none'||nano.state==='unavailable'?'<span class="down">L\'IA de Chrome n\'est pas disponible sur ce PC (il faut Chrome 148+, 16 Go de mémoire et 22 Go libres).</span>':'Vérification de l\'IA…';
+  return `<div class="cols"><div>
+    <h2>Coach en direct <small>gratuit, sur ton PC</small></h2>
+    <div class="card">
+      <p style="margin:0 0 10px">Clique sur le micro et dis ce que tu veux faire. Le coach regarde ${scr>1?'tes '+scr+' écrans':'ton écran'} à ce moment-là et te dit ce qu'il en pense, à voix haute.</p>
+      <div class="row" style="margin:0 0 10px;align-items:center">${ia}</div>
+      <div class="row" style="margin:0 0 12px">
+        <span class="mute" style="font-size:14px">${scr?scr+' écran'+(scr>1?'s':'')+' partagé'+(scr>1?'s':''):'Aucun écran partagé'}</span>
+        ${capSess.stream||coachScreens.length?'':'<button class="btn ghost" id="scrAdd1">Partager mon écran</button>'}
+        ${scr?'<button class="btn ghost" id="scrAdd">Ajouter un autre écran</button>':''}
+      </div>
+      <label class="f" style="margin-top:0">Ce que tu veux faire<textarea id="plan" placeholder="Ex. : je veux shorter le rejet sous 7430, stop au-dessus du plus haut à 7434, objectif le VWAP vers 7418.">${esc(getDoc('drafts','plan')?.text||'')}</textarea></label>
+      <div class="row">
+        ${SR?`<button type="button" class="btn mic" id="micPlan"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Parler au coach</span></button>`:''}
+        <button class="btn ${SR?'ghost':''}" id="askBtn" ${coachBusy?'disabled':''}>Analyser maintenant</button>
+        ${turns.length?'<button class="btn ghost" id="newBtn">Effacer</button>':''}
+      </div>
+      ${TTS?`<label class="autoread" style="margin:10px 0 0"><input type="checkbox" id="autoRead" ${autoRead()?'checked':''}> Lire la réponse à voix haute</label>`:''}
+      ${shots.length?`<div class="thumbs" id="thumbs">${shots.map((s,i)=>`<div><img src="data:image/jpeg;base64,${s.data}" alt="Capture ${i+1}"><button data-rm="${i}" aria-label="Retirer">×</button></div>`).join('')}</div>`:'<p class="note" style="margin:8px 0 0">Tu peux aussi coller une capture (Ctrl + V), par exemple ton graphique 30 min ou 4 h.</p>'}
+    </div>
+    <h2>Réponse du coach</h2>
+    <div id="chat">${turns.map((t,i)=>t.role==='user'?`<div class="bubble me">${esc(t.content)}</div>`:`<div class="bubble ai">${fmtAi(t.content)}${TTS&&t.content!=='…'?`<div><button class="say${sayingIdx===i?' on':''}" data-say="${i}">${SPK}<span>${sayingIdx===i?'Arrêter la lecture':'Écouter'}</span></button></div>`:''}</div>`).join('')}
+      ${coachBusy?'<div class="wait"><div class="spin"></div>Le coach regarde tes écrans…</div>':''}
+      ${coachErr?'<p class="msg">'+esc(coachErr)+'</p>':''}</div>
+    ${turns.length&&!coachBusy?'<div class="ask"><input id="q" placeholder="Une question au coach ?" enterkeyhint="send">'+(SR?'<button type="button" class="btn ghost mic ico" id="micQ" aria-label="Dicter la question"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span hidden></span></button>':'')+'<button class="btn" id="qBtn">Envoyer</button></div>':''}
+    <p class="msg" id="micMsg"></p>
+    <p class="note">L'IA du coach tourne dans Chrome, sur ton PC : gratuite, illimitée, rien ne part sur internet. Elle est moins fine que Claude pour lire les graphiques. Pour une analyse approfondie, tu peux aussi <a href="${COACH_URL}" target="_blank" rel="noopener">ouvrir le coach Claude</a>.</p>
+  </div><div class="side">
+    <h2>Ma stratégie <small>le coach s'en sert</small></h2>
+    <div class="card"><label class="f" style="margin-top:0"><textarea id="strat" style="min-height:240px">${esc(st.strategy)}</textarea></label><p class="note" id="stratNote">Enregistrée automatiquement.</p></div>
+  </div></div>`;
+}
+async function addScreen(){try{const st=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:1},audio:false});coachScreens.push(st);st.getVideoTracks()[0].addEventListener('ended',()=>{coachScreens=coachScreens.filter(x=>x!==st);if(tab==='coach')render()})}catch(e){}render()}
 function bindCoach(){
+  if(nano.state==='?')nanoCheck().then(()=>{if(tab==='coach')render()});
+  const ng=$('nanoGet');if(ng)ng.onclick=async()=>{nano.state='downloading';render();try{await getTranslator();await nanoSession()}catch(e){coachErr='Téléchargement impossible : '+(e.message||e)}await nanoCheck();render()};
+  const a1=$('scrAdd1'),a2=$('scrAdd');if(a1)a1.onclick=addScreen;if(a2)a2.onclick=addScreen;
+  $('plan').oninput=e=>{clearTimeout(planT);const v=e.target.value;planT=setTimeout(()=>put('drafts','plan',{text:v}),700)};
   $('strat').oninput=e=>{clearTimeout(stratT);$('stratNote').textContent='…';const v=e.target.value;stratT=setTimeout(()=>{put('settings','main',{...settings(),strategy:v});const n=$('stratNote');if(n)n.textContent='Enregistrée.'},800)};
+  const go=()=>{if(rec)rec.stop();getTranslator();askCoach($('plan').value.trim(),true)};
+  $('askBtn').onclick=go;
+  const mp=$('micPlan');if(mp)mp.onclick=()=>{getTranslator();if(TTS)speechSynthesis.cancel();if(!rec)$('plan').value='';dictate(mp,$('plan'),v=>{put('drafts','plan',{text:v});if(v.trim())askCoach(v.trim(),true)})};
+  const nb=$('newBtn');if(nb)nb.onclick=()=>{if(TTS)speechSynthesis.cancel();sayingIdx=-1;turns=[];shots=[];coachErr='';nano.sess=null;render()};
+  const th=$('thumbs');if(th)th.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{shots.splice(+b.dataset.rm,1);render()});
+  document.querySelectorAll('[data-say]').forEach(b=>b.onclick=()=>readTurn(+b.dataset.say));
+  const ar=$('autoRead');if(ar)ar.onchange=()=>{try{localStorage.setItem('trading-autoread',ar.checked?'1':'0')}catch(e){}};
+  const mq=$('micQ');if(mq)mq.onclick=()=>dictate(mq,$('q'),v=>{if(v.trim()){$('q').value='';askCoach(v.trim(),false)}});
+  const q=$('q'),qb=$('qBtn');if(qb){const send=()=>{const v=q.value.trim();if(!v)return;askCoach(v,false)};qb.onclick=send;q.onkeydown=e=>{if(e.key==='Enter')send()}}
 }
 
 /* ---------- vue Journal ---------- */
