@@ -118,6 +118,15 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
 .news li:first-child{border-top:0}
 .tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:99px;background:var(--accbg);color:var(--acc);margin-right:6px}
 .news p{margin:3px 0 0;color:var(--mute);font-size:14px}
+.live li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px;padding:9px 0}
+.live .hm{font-variant-numeric:tabular-nums;color:var(--mute);font-size:13px;padding-top:2px}
+.live .i3 b{color:var(--red)}.live .i1 b{font-weight:500;color:var(--mute)}
+.live small{display:block;color:var(--mute);font-size:12px;margin-top:2px}
+.live .new{animation:flash 2.5s ease-out}
+@keyframes flash{from{background:var(--ambbg)}to{background:transparent}}
+.livehd{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.livehd select{font:inherit;font-size:13px;padding:3px 6px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit}
+.dotlive{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--red);margin-right:6px;animation:pulse 1.6s infinite}
 
 /* risque */
 .risk .big{font:600 clamp(40px,7vw,52px)/1 "Space Grotesk",sans-serif;margin:6px 0 2px;font-variant-numeric:tabular-nums}
@@ -480,7 +489,9 @@ function deskView(){
     <div class="card" style="padding:8px"><div class="fig" id="band"></div></div>
     <h2>Annonces du jour <small>${td.length?td.length+' au calendrier':''}</small></h2>
     <div class="card tight">${td.length?td.map(evRow).join(''):'<p class="empty">Aucune annonce importante aujourd\'hui. Le marché suivra surtout les news.</p>'}</div>
-    <h2>News importantes</h2>
+    <h2 class="livehd"><span><span class="dotlive"></span>Infos en direct</span><select id="nLvl" title="Ce que la voix lit"><option value="2"${newsLvl()===2?' selected':''}>Lire : importantes</option><option value="3"${newsLvl()===3?' selected':''}>Lire : urgentes</option><option value="9"${newsLvl()===9?' selected':''}>Lire : rien</option></select></h2>
+    <div class="card tight" id="liveCard">${liveHtml()}</div>
+    <h2>Contexte du matin</h2>
     <div class="card tight"><ul class="news">${(brief&&brief.news||[]).map(x=>`<li><span class="tag">${esc(x.tag||'Marché')}</span><b>${esc(x.title)}</b>${x.note?'<p>'+esc(x.note)+'</p>':''}</li>`).join('')||'<li class="empty">Pas de news pour l\'instant.</li>'}</ul></div>
     <h2>Cette semaine</h2>
     <div class="card tight">${days.length?days.map(dd=>{const l=wk.filter(e=>e.date===dd);return `<div class="dayh${l.some(isBig)?' hot':''}">${esc(dayName(dd))}</div>`+l.map(evRow).join('')}).join(''):'<p class="empty">Rien d\'autre de prévu cette semaine.</p>'}</div>
@@ -758,6 +769,7 @@ function bindDesk(){
   const st=settings();
   $('sEq').onchange=e=>{const v=dec(e.target.value);if(!isNaN(v))setBalance(v);render()};
   $('goCheck').onclick=()=>goTab('check');
+  $('nLvl').onchange=e=>{try{localStorage.setItem('trading-news-level',e.target.value)}catch(x){}};
 }
 
 /* ---------- vue Coach ---------- */
@@ -1071,15 +1083,47 @@ function setVoice(on){
   if(on){speechSynthesis.cancel();const nx=nextBig();speak('Voix de session activée.'+(nx&&nx.date===today()?' Prochaine grosse annonce à '+nx.time.replace(':',' heures ')+' : '+nx.title+'.':' Pas de grosse annonce prévue pour le reste de la journée.'));
     // les annonces passées avant l'activation ne sont pas relues
     const d=today(),n=nowMin();evs().filter(e=>e.date===d&&mins(e.time)!=null&&mins(e.time)<n-2).forEach(e=>{const k=e.time+'_'+(e.short||e.title);[15,5,1,0].forEach(m=>markSpoken(k+'_'+m));if(mins(e.time)<n-30)markSpoken(k+'_pub')});
-    keepAwake();voiceT=setInterval(refreshBrief,20000);refreshBrief()}
+    keepAwake();voiceT=setInterval(refreshBrief,20000);refreshBrief();newsIntro=true;setTimeout(pollNews,1500)}
   else{speechSynthesis.cancel();if(wake){wake.release().catch(()=>{});wake=null}}
   renderVoice();
 }
+/* ---------- Infos en direct : titres filtrés et traduits par l'IA, lus à voix haute ---------- */
+let liveNews=[],newsErr='',newsBusy=false,newsAt=0,newsFirst=true,newsFresh=new Set(),newsIntro=false;
+const newsLvl=()=>{try{return +localStorage.getItem('trading-news-level')||2}catch(e){return 2}};
+const NSEEN='trading-news-seen';
+function newsSeen(){try{return new Set(JSON.parse(localStorage.getItem(NSEEN)||'[]'))}catch(e){return new Set()}}
+function liveHtml(){
+  const l=liveNews.slice(0,14);
+  if(!l.length)return `<p class="empty">${newsErr?esc(newsErr):newsAt?'Pas d\'info importante ces 4 dernières heures.':'Chargement des infos…'}</p>`;
+  return `<ul class="news live">${l.map(x=>{const d=new Date(x.at);return `<li class="i${x.impact}${newsFresh.has(x.id)?' new':''}"><span class="hm">${pad(d.getHours())}:${pad(d.getMinutes())}</span><div>${x.impact>=3?'<span class="lbl r">URGENT</span> ':''}<b>${esc(x.fr)}</b><small title="${esc(x.title)}">${esc(x.src)}</small></div></li>`}).join('')}</ul>`;
+}
+async function pollNews(){
+  if(!session||newsBusy||(document.hidden&&!voiceOn))return;
+  newsBusy=true;
+  try{const r=await fn('news');liveNews=(r.items||[]).sort((a,b)=>b.at-a.at);newsErr='';newsAt=Date.now();
+    const seen=newsSeen(),lvl=newsLvl(),now=Date.now(),toSay=[];newsFresh=new Set();
+    for(const x of liveNews.slice().reverse()){
+      if(seen.has(x.id))continue;seen.add(x.id);
+      if(!newsFirst)newsFresh.add(x.id);
+      // au premier chargement on ne relit pas tout l'historique : seulement une info urgente de moins de 10 min
+      const recent=now-x.at<(newsFirst?10:20)*60000;
+      if(voiceOn&&recent&&x.impact>=lvl&&(!newsFirst||x.impact>=3))toSay.push(x);
+    }
+    try{localStorage.setItem(NSEEN,JSON.stringify([...seen].slice(-400)))}catch(e){}
+    newsFirst=false;
+    // à l'activation de la voix : on rappelle la dernière info urgente de moins de 10 min
+    if(newsIntro&&voiceOn){newsIntro=false;const u=liveNews.find(x=>x.impact>=3&&now-x.at<10*60000);if(u&&!toSay.includes(u))toSay.unshift(u)}
+    for(const x of toSay.slice(-4))speak((x.impact>=3?'Urgent. ':'Info. ')+x.fr);
+  }catch(e){newsErr='Infos indisponibles pour l\'instant ('+niceErr(e.message)+').'}
+  finally{newsBusy=false;const c=$('liveCard');if(c)c.innerHTML=liveHtml()}
+}
+setInterval(()=>{if(voiceOn||Date.now()-newsAt>110000)pollNews()},45000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-newsAt>60000)pollNews()});
 function renderVoice(){
   const el=$('voice');if(!session||!TTS){el.innerHTML='';return}
   const ico='<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
   el.innerHTML=voiceOn?`<div class="voice on">${ico}<p><b>Voix de session activée</b> · garde l'appli ouverte</p><button id="vOff">Couper</button></div>`
-    :`<div class="voice">${ico}<p>${wasOn()?'<b>Relance la voix</b> pour cette session':'<b>Voix de session</b> : elle te dit les grosses annonces et leurs chiffres'}</p><button class="go" id="vOn">Activer</button></div>`;
+    :`<div class="voice">${ico}<p>${wasOn()?'<b>Relance la voix</b> pour cette session':'<b>Voix de session</b> : annonces, chiffres publiés et infos importantes en direct'}</p><button class="go" id="vOn">Activer</button></div>`;
   const a=$('vOn'),b=$('vOff');if(a)a.onclick=()=>setVoice(true);if(b)b.onclick=()=>setVoice(false);
 }
 if(TTS){speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=()=>{}}
@@ -1094,6 +1138,7 @@ function render(){
   renderAlert();renderVoice();
   document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));
   if(!logged){$('view').innerHTML='';return}
+  if(!newsAt&&!newsBusy)setTimeout(pollNews,800);
   $('view').innerHTML=tab==='coach'?coachView():tab==='journal'?journalView():tab==='check'?checkView():deskView();
   if(tab==='desk')bindDesk();else if(tab==='check')bindCheck();else if(tab==='coach')bindCoach();else bindJournal();
 }

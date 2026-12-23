@@ -127,6 +127,93 @@ Si tu ne peux pas lire la position avec certitude, mets "position": null. N'inve
   } catch { return { position: null, last: null, equity: null, stop: null, target: null }; }
 }
 
+
+/* ---------- Fil d'infos en direct (RSS) ---------- */
+type Item = { id: string; title: string; pub: number; src: string };
+const unesc = (t: string) => t.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16))).replace(/^FinancialJuice:\s*/i, "").trim();
+function parseRss(xml: string, src = ""): Item[] {
+  const out: Item[] = [];
+  for (const m of xml.matchAll(/<item[\s>][\s\S]*?<\/item>/g)) {
+    const b = m[0];
+    const g = (tag: string) => { const x = b.match(new RegExp("<" + tag + "[^>]*>([\\s\\S]*?)<\\/" + tag + ">")); return x ? unesc(x[1]) : ""; };
+    const title = g("title"); if (!title) continue;
+    const pub = Date.parse(g("pubDate") || g("dc:date")) || Date.now();
+    out.push({ id: (g("guid") || g("link") || title).slice(0, 300), title: title.slice(0, 300), pub, src });
+  }
+  return out;
+}
+
+
+// Sources de titres en direct (les sources qui ne répondent pas sont ignorées)
+const FEEDS = [
+  ["FinancialJuice", "https://www.financialjuice.com/feed.ashx?xy=rss"],
+  ["investingLive", "https://investinglive.com/feed/news"],
+  ["Bloomberg", "https://feeds.bloomberg.com/markets/news.rss"],
+  ["MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_bulletins"],
+];
+let lastFetch = 0;
+async function fetchFeeds(): Promise<Item[]> {
+  const res = await Promise.all(FEEDS.map(async ([src, u]) => {
+    try { const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 (compatible; TradingDesk/1.0)" }, signal: AbortSignal.timeout(7000) }); return r.ok ? parseRss(await r.text(), src) : []; }
+    catch { return []; }
+  }));
+  const seen = new Set<string>(), out: Item[] = [];
+  for (const it of res.flat().sort((a, b) => b.pub - a.pub)) {
+    const k = it.title.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 60);
+    if (seen.has(k) || Date.now() - it.pub > 3 * 3600_000) continue;
+    seen.add(k); out.push({ ...it, id: k });
+  }
+  return out.slice(0, 60);
+}
+async function classify(items: Item[]) {
+  const key = Deno.env.get("ANTHROPIC_API_KEY");
+  if (!key || !items.length) return [] as { id: string; fr: string; impact: number }[];
+  const list = items.map((it, i) => i + ". " + it.title).join("\n");
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: MODEL, max_tokens: 3000, messages: [{ role: "user", content: `Tu aides un trader qui scalpe le MES (micro S&P 500) en 1 minute. Voici des titres d'actualité financière en direct :
+${list}
+
+Pour chaque titre, donne :
+- "fr" : le titre traduit en français, court et parlé (20 mots max), à lire à voix haute. Garde les chiffres. Ne mets pas de sigles obscurs.
+- "impact" : 3 = peut faire bouger le S&P 500 tout de suite (Fed, chiffre macro américain publié, déclaration de Trump ou du président de la Fed, droits de douane, géopolitique grave, grosse surprise sur une méga-cap comme Nvidia ou Apple, mouvement brutal du marché) ; 2 = utile à savoir pendant la séance (autre banque centrale, pétrole, taux, Chine, résultats d'une grande entreprise, mouvement notable des indices) ; 1 = contexte ; 0 = sans intérêt pour le S&P 500 (devises exotiques, crypto mineure, sport, conseils, publicité, analyse d'opinion).
+Réponds UNIQUEMENT avec un tableau JSON : [{"i": <numéro>, "fr": "...", "impact": <0-3>}, ...]` }] }),
+  });
+  if (!r.ok) return [];
+  const j = await r.json();
+  const text = (j.content || []).filter((c: { type: string }) => c.type === "text").map((c: { text: string }) => c.text).join("");
+  const m = text.match(/\[[\s\S]*\]/);
+  if (!m) return [];
+  try {
+    return (JSON.parse(m[0]) as { i: number; fr: string; impact: number }[])
+      .filter((o) => items[o.i]).map((o) => ({ id: items[o.i].id, fr: String(o.fr || items[o.i].title).slice(0, 240), impact: Math.max(0, Math.min(3, Math.round(Number(o.impact) || 0))) }));
+  } catch { return []; }
+}
+async function news() {
+  if (Date.now() - lastFetch > 40_000) {
+    lastFetch = Date.now();
+    const items = await fetchFeeds();
+    if (items.length) {
+      const ids = items.map((i) => i.id);
+      const known = new Set((await sql`select id from public.trading_news where id = any(${ids})`).map((r) => r.id as string));
+      const fresh = items.filter((i) => !known.has(i.id)).slice(0, 30);
+      if (fresh.length) {
+        const cl = await classify(fresh);
+        const by = new Map(cl.map((c) => [c.id, c]));
+        for (const it of fresh) {
+          const c = by.get(it.id);
+          if (!c) continue; // pas classé : on réessaiera au prochain passage
+          await sql`insert into public.trading_news (id, pub, title, fr, impact, src) values (${it.id}, ${new Date(it.pub)}, ${it.title}, ${c.fr}, ${c.impact}, ${it.src}) on conflict (id) do nothing`;
+        }
+      }
+    }
+    await sql`delete from public.trading_news where pub < now() - interval '2 days'`;
+  }
+  const rows = await sql`select id, pub, fr, title, impact, src from public.trading_news where pub > now() - interval '4 hours' and impact >= 1 order by pub desc limit 30`;
+  return rows.map((r) => ({ id: r.id, at: new Date(r.pub as string).getTime(), fr: r.fr, title: r.title, impact: r.impact, src: r.src }));
+}
+
 /* ---------- Notifications ---------- */
 type Cfg = { public_key: string; private_key: string; cron_token: string };
 async function config(): Promise<Cfg> {
@@ -215,6 +302,7 @@ Deno.serve(async (req) => {
     const uid = await who(req);
     if (!uid) return json({ error: "non connecté" }, 401);
 
+    if (action === "news") return json({ items: await news() });
     if (action === "coach" && req.method === "POST") {
       const { system, messages, images } = await req.json();
       return json({ text: await coach(system, messages, images) });
