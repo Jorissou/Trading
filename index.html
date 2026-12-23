@@ -664,14 +664,23 @@ try{const a=JSON.parse(localStorage.getItem(TR_AUTO)||'null');if(a&&a.rect){trk.
 function words(data){const out=[];for(const b of data.blocks||[])for(const p of b.paragraphs||[])for(const l of p.lines||[])for(const w of l.words||[])out.push({t:w.text,b:w.bbox,line:l.text});return out}
 async function autoSetup(f){
   trk.msg='Je cherche ta case Position sur l\'écran…';const el0=$('sessCard');if(el0&&tab==='desk')render();
-  const W=fw(f),H=fh(f),sc=Math.min(2,2600/W),c=document.createElement('canvas');c.width=Math.round(W*sc);c.height=Math.round(H*sc);c.getContext('2d').drawImage(f,0,0,c.width,c.height);
-  const w=await ocrWorker();const res=await w.recognize(c,{},{blocks:true,text:true});
+  const W=fw(f),H=fh(f),sc=Math.min(2,4200/W),c=document.createElement('canvas');c.width=Math.round(W*sc);c.height=Math.round(H*sc);c.getContext('2d').drawImage(f,0,0,c.width,c.height);
+  const w=await ocrWorker();await w.setParameters({tessedit_pageseg_mode:'11'}); // texte épars : tout l'écran
+  let res;try{res=await w.recognize(c,{},{blocks:true,text:true})}finally{await w.setParameters({tessedit_pageseg_mode:'6'})}
   const ws=words(res.data),CW=c.width,CH=c.height;
-  // la case POSITION : le mot, puis la ligne « -10@7426.37 » juste dessous et le gain en USD
-  const labs=ws.filter(x=>/^POSITION$/i.test(x.t.replace(/[^A-Za-z]/g,''))).sort((a,b)=>a.b.y0-b.b.y0||a.b.x0-b.b.x0);
-  if(!labs.length)return false;
-  const L=labs[0].b,lh=Math.max(6,L.y1-L.y0),lw=L.x1-L.x0;
-  const rect={x:Math.max(0,L.x0-lh*.6)/CW,y:Math.max(0,L.y0-lh*.6)/CH,w:Math.max(lw*3.4,lh*17)/CW,h:lh*6.8/CH};
+  // 1) le mot POSITION, même mal lu (petit et gris : « postion », « P0SITI0N »…)
+  const norm=t=>t.toLowerCase().replace(/0/g,'o').replace(/[1l|]/g,'i').replace(/[^a-z]/g,'');
+  const near=(a,b)=>{const m=a.length,n=b.length;if(Math.abs(m-n)>2)return 9;const d=Array.from({length:m+1},(_,i)=>[i,...Array(n).fill(0)]);for(let j=1;j<=n;j++)d[0][j]=j;for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[m][n]};
+  const labs=ws.filter(x=>{const t=norm(x.t);return t.length>=6&&near(t,'position')<=2}).sort((a,b)=>a.b.y0-b.b.y0||a.b.x0-b.b.x0);
+  // 2) ou la valeur « -10@7426.37 » (plus grosse et plus foncée, donc mieux lue) : la case est autour
+  const vals=ws.filter(x=>/\d{1,3}\s*@\s*\d{3,5}/.test(x.t)).sort((a,b)=>a.b.y0-b.b.y0||a.b.x0-b.b.x0);
+  let rect=null;
+  if(labs.length){const L=labs[0].b,lh=Math.max(6,L.y1-L.y0),lw=L.x1-L.x0;rect={x:Math.max(0,L.x0-lh*.6)/CW,y:Math.max(0,L.y0-lh*.6)/CH,w:Math.max(lw*3.5,lh*17)/CW,h:lh*8.2/CH}}
+  else if(vals.length){const V=vals[0].b,vh=Math.max(8,V.y1-V.y0),vw=V.x1-V.x0;rect={x:Math.max(0,V.x0-vh*.5)/CW,y:Math.max(0,V.y0-vh*1.4)/CH,w:Math.max(vw*1.7,vh*11)/CW,h:vh*4.6/CH}}
+  if(!rect)return false;
+  // on s'arrête avant les gros boutons colorés à droite de la case (« Marché d'achat »…) qui gênent la lecture
+  try{const k=cropCanvas(f,rect,1),kd=k.getContext('2d').getImageData(0,0,k.width,k.height).data,kw=k.width,kh=k.height;
+    let run=0;for(let x=Math.floor(kw*.4);x<kw;x++){let n=0;for(let y=0;y<kh;y++){const i=(y*kw+x)*4,r=kd[i],g=kd[i+1],b=kd[i+2];if(Math.max(r,g,b)-Math.min(r,g,b)>70)n++}if(n>kh*.2){run++;if(run>=3){rect.w=Math.max(2,x-5)/fw(f);break}}else run=0}}catch(e){}
   // colonnes de prix : beaucoup de prix « 7426.25 » alignés à la verticale
   const pr=ws.filter(x=>/^\d{4,5}[.,]\d{2}$/.test(x.t)),groups=[];
   for(const x of pr){const cx=x.b.x1;let g=groups.find(g=>Math.abs(g.cx-cx)<CW*.012);if(!g){g={cx,x0:x.b.x0,x1:x.b.x1,n:0,h:0};groups.push(g)}g.n++;g.x0=Math.min(g.x0,x.b.x0);g.x1=Math.max(g.x1,x.b.x1);g.h+=x.b.y1-x.b.y0}
@@ -687,23 +696,31 @@ async function readBox(f){
   const m=(o.width-col.width)/2,w=await ocrWorker(),res=await w.recognize(o,{},{blocks:true,text:true}),txt=normTxt(res.data.text||'');
   trk.thumb=col.toDataURL('image/png');trk.seen=txt.replace(/\s+/g,' ').slice(0,40);
   const ws=words(res.data);
-  const at=/([+\-]?)\s*(\d{1,3})\s*@\s*(\d{3,5}[.,]\d{1,2})/.exec(txt.replace(/\s*@\s*/g,'@'));
+  const at=/([+\-]?)\s*(\d{1,3})\s*@\s*(\d{3,5}(?:[.,]| (?=\d{2}\b))\d{1,2})/.exec(txt.replace(/\s*@\s*/g,'@'));
   if(!at){
     // à plat : la case montre le mot POSITION sans « @ » ; un 0 seul compte aussi
     if(/POSITION/i.test(txt)){const p=parsePos(txt.replace(/POSITION/ig,''));return {pos:p==null||p===0?0:p}}
     return {pos:null};
   }
-  let q=parseInt(at[2],10);const avg=parseFloat(at[3].replace(',','.'));
+  let q=parseInt(at[2],10);const avg=parseFloat(at[3].replace(/[, ]/,'.'));
   // le signe « - » est souvent perdu par la lecture : la couleur du nombre le donne (rouge = vendeur)
   const wq=ws.find(x=>/@/.test(x.t))||ws.find(x=>/\d@|\d{1,3}$/.test(x.t));
   let sign=at[1]==='-'?-1:0;
   if(wq){const bx=wq.b,k=Math.max(1,wq.t.indexOf('@'))/Math.max(1,wq.t.length);const c=inkColor(col,bx.x0-m,bx.y0-m,bx.x0-m+(bx.x1-bx.x0)*k,bx.y1-m);if(c)sign=c}
   if(!sign&&wq){const s2=document.createElement('canvas'),y0=Math.max(0,wq.b.y0-4),y1=Math.min(o.height,wq.b.y1+4);s2.width=o.width;s2.height=y1-y0+16;const g2=s2.getContext('2d');g2.fillStyle='#fff';g2.fillRect(0,0,s2.width,s2.height);g2.drawImage(o,0,y0,o.width,y1-y0,0,8,o.width,y1-y0);sign=hasMinus(s2)?-1:1}
   if(!sign)sign=1;
+  // le nombre de contrats est en couleur (rouge vendeur, vert acheteur) : on l'isole par sa couleur et on le relit seul, chiffres uniquement
+  if(wq){try{const bx=wq.b,cg=col.getContext('2d'),y0=Math.max(0,Math.floor(bx.y0-m)),y1=Math.min(col.height,Math.ceil(bx.y1-m)),id=cg.getImageData(0,y0,col.width,Math.max(1,y1-y0)).data,cw=col.width,hh=Math.max(1,y1-y0);
+    const colored=[];for(let x=0;x<cw;x++){let n=0;for(let y=0;y<hh;y++){const i=(y*cw+x)*4;if(isRed(id[i],id[i+1],id[i+2])||isGreen(id[i],id[i+1],id[i+2]))n++}colored.push(n)}
+    let x0=colored.findIndex(n=>n>0);if(x0>=0){let x1=x0,gap=0;for(let x=x0;x<cw;x++){if(colored[x]>0){x1=x;gap=0}else if(++gap>hh*.6)break}
+      const W=fw(f),H=fh(f),rr={x:r.x+Math.max(0,x0-2)/sc/W,y:r.y+Math.max(0,y0-2)/sc/H,w:(x1-x0+5)/sc/W,h:(hh+4)/sc/H};
+      const dw=await ocrDigits(),dc=ocrCanvas(f,rr);await dw.setParameters({tessedit_pageseg_mode:'13'});let dr;try{dr=await dw.recognize(dc)}finally{await dw.setParameters({tessedit_pageseg_mode:'7'})}const dq=parseInt(String(dr.data&&dr.data.text||'').replace(/[^0-9]/g,''),10);
+      if(dq>0&&dq<1000)q=dq}}catch(e){}}
+  if(!(q>0)||q>200)return {pos:null}; // lecture douteuse : on attend la suivante
   const pos=sign*q;
   // gain en cours (USD) → prix actuel ; vert = gain, rouge = perte
-  let px=null;const u=/([\-(]?)\s*\$?\s*([\d,]*\d[.,]\d{2})\)?\s*USD/i.exec(txt);
-  if(u){let v=parseFloat(u[2].replace(/,(?=\d{3})/g,'').replace(',','.'));const wu=ws.find(x=>/USD/i.test(x.t)),wv=wu&&ws[ws.indexOf(wu)-1];let sg=u[1]?-1:0;
+  let px=null;const u=/([\-(]?)\s*\$?\s*([\d,]*\d[.,]\d{2})\)?\s*U\s?[S5$]\s?[DO0Q9]?/i.exec(txt.replace(/^.*@\S*/m,''));
+  if(u){let v=parseFloat(u[2].replace(/,(?=\d{3})/g,'').replace(',','.'));const wu=ws.find(x=>/^U\s?[S5$]/i.test(x.t)&&!/@/.test(x.t)),wv=wu&&ws[ws.indexOf(wu)-1];let sg=u[1]?-1:0;
     if(wv){const bx=wv.b;const c=inkColor(col,bx.x0-m,bx.y0-m,bx.x1-m,bx.y1-m);if(c)sg=c}if(!sg)sg=1;v*=sg;
     const pt=+settings().pt||5;px=Math.round((avg+(sign>0?1:-1)*v/(q*pt))*4)/4}
   return {pos,avg,px};
@@ -724,7 +741,7 @@ async function scanOrders(f,ref){
       if(minLeft-b.left<cw*.12)continue; // pas plus large : ce n'est pas un ordre
       const rr={x:cl.x+(b.left+(cw-b.left)*.3)/W,y:(b.y0+1)/H,w:((cw-b.left)*.7)/W,h:Math.max(3,b.y1-b.y0-2)/H}; // juste l'intérieur de l'étiquette : sans les graduations qui dépassent
       const ok=v=>v!=null&&(ref==null||Math.abs(v-ref)<ref*.03);
-      try{let v=await ocrPrice(f,rr);if(!ok(v))v=await ocrPrice(f,{...rr,y:(b.y0-1)/H,h:(b.y1-b.y0+2)/H});if(!ok(v))v=await ocrPrice(f,{...rr,x:cl.x+(b.left+(cw-b.left)*.2)/W,w:((cw-b.left)*.8)/W});if(ok(v))out.push(v)}catch(e){}
+      try{let v=await ocrPrice(f,rr);if(!ok(v))v=await ocrPrice(f,{...rr,y:(b.y0-1)/H,h:(b.y1-b.y0+2)/H});if(!ok(v))v=await ocrPrice(f,{...rr,x:cl.x+(b.left+(cw-b.left)*.2)/W,w:((cw-b.left)*.8)/W});if(ok(v))out.push(Math.round(v*4)/4)}catch(e){}
     }
   }
   return [...new Set(out)];
@@ -745,7 +762,7 @@ async function trackTick(){
   if((trk.changedAt&&now-trk.changedAt>400)||now-trk.last>1000){trk.changedAt=0;await trackRead(f)}
 }
 async function readAuto(f){
-  if(!trk.auto){if(!await autoSetup(f)){trk.msg='Je ne trouve pas la case POSITION de Tradovate sur l\'écran partagé. Vérifie que Tradovate est bien visible (pas réduit), ou règle les zones à la main.';trk.errUntil=Date.now()+10000;return}trk.sig=null}
+  if(!trk.auto){if(!await autoSetup(f)){trk.msg='Je cherche encore ta case POSITION (je réessaie toutes les 15 s). Partage bien la fenêtre Tradovate ou ton écran entier ; si rien ne change, clique sur « Régler à la main ».';trk.errUntil=Date.now()+15000;return}trk.sig=null}
   let b=await readBox(f);
   if(b.pos==null){trk.fails++;trk.lastRead={at:Date.now(),pos:null};if(trk.fails>3){trk.auto=null;trk.fails=0}return} // la fenêtre a bougé : on refait le repérage
   const cur=lotsSigned();
