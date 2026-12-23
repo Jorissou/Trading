@@ -580,13 +580,13 @@ const ZONES=[
 const TR_Z='trading-track-zones';
 try{const z=JSON.parse(localStorage.getItem(TR_Z)||'null');if(z){trk.rectPx=z.rectPx||null;trk.rectOrd=z.rectOrd||null}}catch(e){}
 function trackHtml(){
-  if(!trk.rect)return `<div class="track"><span><b>Suivi des trades en direct</b> : l'appli note tes trades toute seule.</span><button class="btn soft" id="trSet">Activer</button></div>`;
+  if(!trk.rect&&trMode()!=='auto')return `<div class="track"><span><b>Suivi des trades en direct</b> : l'appli note tes trades toute seule.</span><button class="btn soft" id="trSet">Activer</button></div>`;
   const q=lotsQty(),ents=trk.lots.filter(l=>l.entry!=null),avg=ents.length?ents.reduce((a,l)=>a+l.entry*l.qty,0)/ents.reduce((a,l)=>a+l.qty,0):null;
   const st=trk.pos==null?'lecture en cours…':trk.pos===0?'aucune position':(trk.pos>0?'achat ':'vente ')+Math.abs(trk.pos)+' contrat'+(Math.abs(trk.pos)>1?'s':'')+(avg!=null?(q>1?' · prix moyen ':' à ')+avg.toFixed(2):'')+(trk.stop!=null?' · stop '+trk.stop:'')+(trk.target!=null?' · objectif '+trk.target:'')+(trk.group.open&&trk.group.pnl?' · déjà encaissé '+money(trk.group.pnl):'');
   const lr=trk.lastRead,lt=lr?new Date(lr.at):null;
   const diag=lr?`Dernière lecture ${pad(lt.getHours())}:${pad(lt.getMinutes())}:${pad(lt.getSeconds())} · position ${lr.pos==null?'illisible':lr.pos}${trk.px!=null?' · prix '+trk.px:''}`:(trk.on?(trk.loading?'Préparation de la lecture (1re fois : quelques secondes)…':'En attente de la première lecture…'):'Suivi arrêté');
-  const zs=(trk.rectPx?'':'zone du prix non réglée')+(trk.rectPx||trk.rectOrd?'':' · ')+(trk.rectOrd?'':'zone des ordres non réglée');
-  return `<div class="track"><span><span class="recdot" style="background:var(--grn)"></span>Suivi des trades : <b>${esc(st)}</b><br><span class="mute" style="font-size:12px">${esc(diag)}${trk.seen!=null?' · vu : « '+esc(trk.seen)+' »':''}${zs?' · '+esc(zs):''}</span>${trk.thumb?'<br><img src="'+trk.thumb+'" alt="Zone lue" title="Ce que l\'appli lit" style="height:34px;max-width:160px;margin-top:4px;border:1px solid var(--line);border-radius:4px;background:#fff">':''}${trk.msg?'<br><span class="down" style="font-size:13px">'+esc(trk.msg)+'</span>':''}</span><button class="link" id="trSet">Régler les zones</button></div>`;
+  const zs=trMode()==='auto'?(trk.auto?'réglage automatique':''):(trk.rectPx?'':'zone du prix non réglée')+(trk.rectPx||trk.rectOrd?'':' · ')+(trk.rectOrd?'':'zone des ordres non réglée');
+  return `<div class="track"><span><span class="recdot" style="background:var(--grn)"></span>Suivi des trades : <b>${esc(st)}</b><br><span class="mute" style="font-size:12px">${esc(diag)}${trk.seen!=null?' · vu : « '+esc(trk.seen)+' »':''}${zs?' · '+esc(zs):''}</span>${trk.thumb?'<br><img src="'+trk.thumb+'" alt="Zone lue" title="Ce que l\'appli lit" style="height:34px;max-width:160px;margin-top:4px;border:1px solid var(--line);border-radius:4px;background:#fff">':''}${trk.msg?'<br><span class="down" style="font-size:13px">'+esc(trk.msg)+'</span>':''}</span><span style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">${trMode()==='auto'?'<button class="link" id="trAuto">Refaire le repérage</button><button class="link" id="trSet">Régler à la main</button>':'<button class="link" id="trAuto">Réglage automatique</button><button class="link" id="trSet">Régler les zones</button>'}</span></div>`;
 }
 async function frame(){
   const tr=capSess.stream&&capSess.stream.getVideoTracks()[0];if(!tr||tr.readyState!=='live')return null;
@@ -615,6 +615,10 @@ function ocrWorker(){
   if(!ocrP)ocrP=(async()=>{trk.loading=true;try{if(!window.Tesseract)await loadScript(OCR_JS);const w=await Tesseract.createWorker('eng');await w.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});return w}finally{trk.loading=false}})().catch(e=>{ocrP=null;throw e});
   return ocrP;
 }
+let ocrDP=null;
+// 2e lecteur réservé aux prix : une seule ligne, seulement des chiffres (bien plus fiable sur les étiquettes colorées)
+function ocrDigits(){if(!ocrDP)ocrDP=(async()=>{await ocrWorker();const w=await Tesseract.createWorker('eng');await w.setParameters({tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789.,'});return w})().catch(e=>{ocrDP=null;throw e});return ocrDP}
+async function ocrPrice(f,r){const w=await ocrDigits();const c=ocrCanvas(f,r);const res=await w.recognize(c);return parsePrices(res.data&&res.data.text||'')[0]??null}
 async function ocrText(f,r){const w=await ocrWorker();const c=ocrCanvas(f,r);const res=await w.recognize(c);return {text:(res.data&&res.data.text||'').trim(),c}}
 // lecture des nombres
 const normTxt=t=>String(t||'').replace(/[−–—]/g,'-').replace(/[|]/g,'1');
@@ -652,10 +656,86 @@ function hasMinus(c){
   return rest&&gh<=lh*.35&&gw>=gh*1.5&&mid>y0+lh*.25&&mid<y1-lh*.15;
 }
 async function readPos(f){const {text,c}=await ocrText(f,trk.rect);trk.thumb=c.toDataURL('image/png');trk.seen=text.replace(/\s+/g,' ').slice(0,40);let p=parsePos(text);if(p!=null&&p>0&&!/[-−–]\s*\d/.test(text)&&hasMinus(c))p=-p;return p}
-try{if(localStorage.getItem('trading-debug'))window.__dbg={frame,ocrText,trk:()=>trk,parsePos,parsePrices}}catch(e){}
+/* ---------- Réglage automatique : l'appli trouve seule la case POSITION et l'échelle de prix ---------- */
+// Une lecture de tout l'écran au lancement : on repère le mot « POSITION » (case qui affiche « -10@7426.37 » et le gain en USD)
+// et les colonnes de prix (échelle du graphique, DOM) où Tradovate affiche tes ordres « X S 7433.00 ».
+const TR_AUTO='trading-track-auto';
+try{const a=JSON.parse(localStorage.getItem(TR_AUTO)||'null');if(a&&a.rect){trk.auto=a}}catch(e){}
+function words(data){const out=[];for(const b of data.blocks||[])for(const p of b.paragraphs||[])for(const l of p.lines||[])for(const w of l.words||[])out.push({t:w.text,b:w.bbox,line:l.text});return out}
+async function autoSetup(f){
+  trk.msg='Je cherche ta case Position sur l\'écran…';const el0=$('sessCard');if(el0&&tab==='desk')render();
+  const W=fw(f),H=fh(f),sc=Math.min(2,2600/W),c=document.createElement('canvas');c.width=Math.round(W*sc);c.height=Math.round(H*sc);c.getContext('2d').drawImage(f,0,0,c.width,c.height);
+  const w=await ocrWorker();const res=await w.recognize(c,{},{blocks:true,text:true});
+  const ws=words(res.data),CW=c.width,CH=c.height;
+  // la case POSITION : le mot, puis la ligne « -10@7426.37 » juste dessous et le gain en USD
+  const labs=ws.filter(x=>/^POSITION$/i.test(x.t.replace(/[^A-Za-z]/g,''))).sort((a,b)=>a.b.y0-b.b.y0||a.b.x0-b.b.x0);
+  if(!labs.length)return false;
+  const L=labs[0].b,lh=Math.max(6,L.y1-L.y0),lw=L.x1-L.x0;
+  const rect={x:Math.max(0,L.x0-lh*.6)/CW,y:Math.max(0,L.y0-lh*.6)/CH,w:Math.max(lw*3.4,lh*17)/CW,h:lh*6.8/CH};
+  // colonnes de prix : beaucoup de prix « 7426.25 » alignés à la verticale
+  const pr=ws.filter(x=>/^\d{4,5}[.,]\d{2}$/.test(x.t)),groups=[];
+  for(const x of pr){const cx=x.b.x1;let g=groups.find(g=>Math.abs(g.cx-cx)<CW*.012);if(!g){g={cx,x0:x.b.x0,x1:x.b.x1,n:0,h:0};groups.push(g)}g.n++;g.x0=Math.min(g.x0,x.b.x0);g.x1=Math.max(g.x1,x.b.x1);g.h+=x.b.y1-x.b.y0}
+  const cols=groups.filter(g=>g.n>=6).map(g=>{const ww=g.x1-g.x0;return {x:Math.max(0,g.x0-ww*1.1)/CW,w:Math.min(CW,ww*2.3)/CW,th:g.h/g.n/CH}});
+  trk.auto={rect,cols,at:Date.now()};trk.rect=rect;try{localStorage.setItem(TR_AUTO,JSON.stringify(trk.auto));localStorage.setItem(TR_KEY,JSON.stringify(rect))}catch(e){}
+  trk.msg='';return true;
+}
+// Lit la case POSITION réglée automatiquement : position signée, prix moyen, gain en cours → prix actuel
+const isRed=(r,g,b)=>r>140&&r-g>60&&r-b>50,isGreen=(r,g,b)=>g>110&&g-r>45&&g-b>15;
+function inkColor(c,x0,y0,x1,y1){const g=c.getContext('2d'),X=Math.max(0,Math.floor(x0)),Y=Math.max(0,Math.floor(y0)),w=Math.min(c.width-X,Math.ceil(x1-x0)),h=Math.min(c.height-Y,Math.ceil(y1-y0));if(w<2||h<2)return 0;const d=g.getImageData(X,Y,w,h).data;let red=0,grn=0;for(let i=0;i<d.length;i+=4){if(isRed(d[i],d[i+1],d[i+2]))red++;else if(isGreen(d[i],d[i+1],d[i+2]))grn++}return red>grn*1.5&&red>4?-1:grn>red*1.5&&grn>4?1:0}
+async function readBox(f){
+  const r=trk.rect,hpx=r.h*fh(f),sc=Math.max(2,Math.min(8,90/Math.max(8,hpx))),col=cropCanvas(f,r,sc),o=ocrCanvas(f,r);
+  const m=(o.width-col.width)/2,w=await ocrWorker(),res=await w.recognize(o,{},{blocks:true,text:true}),txt=normTxt(res.data.text||'');
+  trk.thumb=col.toDataURL('image/png');trk.seen=txt.replace(/\s+/g,' ').slice(0,40);
+  const ws=words(res.data);
+  const at=/([+\-]?)\s*(\d{1,3})\s*@\s*(\d{3,5}[.,]\d{1,2})/.exec(txt.replace(/\s*@\s*/g,'@'));
+  if(!at){
+    // à plat : la case montre le mot POSITION sans « @ » ; un 0 seul compte aussi
+    if(/POSITION/i.test(txt)){const p=parsePos(txt.replace(/POSITION/ig,''));return {pos:p==null||p===0?0:p}}
+    return {pos:null};
+  }
+  let q=parseInt(at[2],10);const avg=parseFloat(at[3].replace(',','.'));
+  // le signe « - » est souvent perdu par la lecture : la couleur du nombre le donne (rouge = vendeur)
+  const wq=ws.find(x=>/@/.test(x.t))||ws.find(x=>/\d@|\d{1,3}$/.test(x.t));
+  let sign=at[1]==='-'?-1:0;
+  if(wq){const bx=wq.b,k=Math.max(1,wq.t.indexOf('@'))/Math.max(1,wq.t.length);const c=inkColor(col,bx.x0-m,bx.y0-m,bx.x0-m+(bx.x1-bx.x0)*k,bx.y1-m);if(c)sign=c}
+  if(!sign&&wq){const s2=document.createElement('canvas'),y0=Math.max(0,wq.b.y0-4),y1=Math.min(o.height,wq.b.y1+4);s2.width=o.width;s2.height=y1-y0+16;const g2=s2.getContext('2d');g2.fillStyle='#fff';g2.fillRect(0,0,s2.width,s2.height);g2.drawImage(o,0,y0,o.width,y1-y0,0,8,o.width,y1-y0);sign=hasMinus(s2)?-1:1}
+  if(!sign)sign=1;
+  const pos=sign*q;
+  // gain en cours (USD) → prix actuel ; vert = gain, rouge = perte
+  let px=null;const u=/([\-(]?)\s*\$?\s*([\d,]*\d[.,]\d{2})\)?\s*USD/i.exec(txt);
+  if(u){let v=parseFloat(u[2].replace(/,(?=\d{3})/g,'').replace(',','.'));const wu=ws.find(x=>/USD/i.test(x.t)),wv=wu&&ws[ws.indexOf(wu)-1];let sg=u[1]?-1:0;
+    if(wv){const bx=wv.b;const c=inkColor(col,bx.x0-m,bx.y0-m,bx.x1-m,bx.y1-m);if(c)sg=c}if(!sg)sg=1;v*=sg;
+    const pt=+settings().pt||5;px=Math.round((avg+(sign>0?1:-1)*v/(q*pt))*4)/4}
+  return {pos,avg,px};
+}
+// Ordres en attente : étiquettes colorées plus larges que les autres sur l'échelle de prix (« X S 7433.00 »)
+async function scanOrders(f,ref){
+  const out=[];if(!trk.auto||!trk.auto.cols)return out;
+  const W=fw(f),H=fh(f);
+  for(const cl of trk.auto.cols){
+    const c=cropCanvas(f,{x:cl.x,y:0,w:cl.w,h:1},1),g=c.getContext('2d'),d=g.getImageData(0,0,c.width,c.height).data,cw=c.width;
+    const sat=(i)=>{const r=d[i],gg=d[i+1],b=d[i+2];return Math.max(r,gg,b)-Math.min(r,gg,b)>70};
+    const rows=[];for(let y=0;y<c.height;y++){let n=0,left=cw;for(let x=0;x<cw;x++){if(sat((y*cw+x)*4)){n++;if(x<left)left=x}}rows.push({n,left})}
+    const bands=[];let cur=null;for(let y=0;y<rows.length;y++){const on=rows[y].n>cw*.25;if(on&&!cur)cur={y0:y,left:rows[y].left};if(on&&cur)cur.left=Math.min(cur.left,rows[y].left);if(!on&&cur){cur.y1=y;const pv=bands[bands.length-1];if(pv&&cur.y0-pv.y1<=3&&Math.abs(pv.left-cur.left)<4){pv.y1=cur.y1;pv.left=Math.min(pv.left,cur.left)}else bands.push(cur);cur=null}}
+    for(let i=bands.length-1;i>=0;i--){const h=bands[i].y1-bands[i].y0;if(h<6||h>60)bands.splice(i,1)}
+    if(!bands.length)continue;
+    const minLeft=Math.max(...bands.map(b=>b.left)); // étiquette de prix normale = la plus étroite
+    for(const b of bands){
+      if(minLeft-b.left<cw*.12)continue; // pas plus large : ce n'est pas un ordre
+      const rr={x:cl.x+(b.left+(cw-b.left)*.3)/W,y:(b.y0+1)/H,w:((cw-b.left)*.7)/W,h:Math.max(3,b.y1-b.y0-2)/H}; // juste l'intérieur de l'étiquette : sans les graduations qui dépassent
+      const ok=v=>v!=null&&(ref==null||Math.abs(v-ref)<ref*.03);
+      try{let v=await ocrPrice(f,rr);if(!ok(v))v=await ocrPrice(f,{...rr,y:(b.y0-1)/H,h:(b.y1-b.y0+2)/H});if(!ok(v))v=await ocrPrice(f,{...rr,x:cl.x+(b.left+(cw-b.left)*.2)/W,w:((cw-b.left)*.8)/W});if(ok(v))out.push(v)}catch(e){}
+    }
+  }
+  return [...new Set(out)];
+}
+function trMode(){try{return localStorage.getItem('trading-track-mode')||'auto'}catch(e){return 'auto'}}
+try{if(localStorage.getItem('trading-debug'))window.__dbg={frame,ocrText,trk:()=>trk,parsePos,parsePrices,readBox,autoSetup,scanOrders}}catch(e){}
 async function trackTick(){
-  if(!trk.on||!trk.rect||trk.busy||!capSess.stream||Date.now()<(trk.errUntil||0))return;
+  if(!trk.on||trk.busy||!capSess.stream||Date.now()<(trk.errUntil||0))return;
+  if(!trk.rect&&trMode()!=='auto')return;
   const f=await frame();if(!f)return;
+  if(!trk.rect){await trackRead(f);return}
   let sg;try{sg=signature(f)}catch(e){return}
   // changement détecté si quelques pixels du chiffre changent nettement
   if(trk.sig&&trk.sig.length===sg.length){let n=0;for(let i=0;i<sg.length;i++)if(Math.abs(sg[i]-trk.sig[i])>40)n++;if(n>=Math.max(3,sg.length*.003))trk.changedAt=Date.now()}else if(trk.sig)trk.changedAt=Date.now();
@@ -664,9 +744,30 @@ async function trackTick(){
   // lecture dès que la case change, et de toute façon toutes les 3 s (gratuit : tout se passe sur ton PC)
   if((trk.changedAt&&now-trk.changedAt>400)||now-trk.last>3000){trk.changedAt=0;await trackRead(f)}
 }
+async function readAuto(f){
+  if(!trk.auto){if(!await autoSetup(f)){trk.msg='Je ne trouve pas la case POSITION de Tradovate sur l\'écran partagé. Vérifie que Tradovate est bien visible (pas réduit), ou règle les zones à la main.';trk.errUntil=Date.now()+10000;return}trk.sig=null}
+  let b=await readBox(f);
+  if(b.pos==null){trk.fails++;trk.lastRead={at:Date.now(),pos:null};if(trk.fails>3){trk.auto=null;trk.fails=0}return} // la fenêtre a bougé : on refait le repérage
+  const cur=lotsSigned();
+  if(b.pos!==cur||trk.pos==null){
+    await new Promise(r=>setTimeout(r,250));const f2=await frame();if(!f2)return;
+    const b2=await readBox(f2);if(b2.pos!==b.pos){trk.lastRead={at:Date.now(),pos:trk.pos};return}
+    b=b2;f=f2;
+  }
+  trk.fails=0;trk.msg='';
+  const prevPx=trk.px;if(b.px!=null)trk.px=b.px;
+  let stop=trk.stop,target=trk.target;
+  if(b.pos!==0&&(b.pos!==cur||Date.now()-(trk.ordAt||0)>8000)){
+    trk.ordAt=Date.now();const ref=b.avg??trk.px,l=await scanOrders(f,ref),below=l.filter(v=>v<ref).sort((x,y)=>y-x),above=l.filter(v=>v>ref).sort((x,y)=>x-y);
+    if(b.pos>0){stop=below[0]??null;target=above[0]??null}else{stop=above[0]??null;target=below[0]??null}
+  }
+  trk.lastRead={at:Date.now(),pos:b.pos};
+  applyPos(b.pos,b.px??prevPx,null,stop,target,b.pos!==0?b.avg:null);
+}
 async function trackRead(f){
   trk.busy=true;trk.last=Date.now();
   try{
+    if(trMode()==='auto'){await readAuto(f);return}
     let p=await readPos(f);
     if(p==null){trk.lastRead={at:Date.now(),pos:null};trk.fails++;trk.msg=trk.fails>3?'Je n\'arrive pas à lire la case Position : clique sur « Régler les zones ».':'';return}
     const cur=lotsSigned();
@@ -701,10 +802,10 @@ function closeLots(n,exit){
   return {closed,pnl:pnlSum};
 }
 const dollars=v=>(v>=0?'plus ':'moins ')+Math.abs(Math.round(v))+' dollars';
-function applyPos(p,last,eq,stop,target){
+function applyPos(p,last,eq,stop,target,avg){
   // première lecture de la session : on repart de ce que montre Tradovate (pas de trade fantôme d'une ancienne session)
   if(trk.first){trk.first=false;if(p===0){trk.lots=[];trk.group={open:false,pnl:0,flatEq:null};saveOpen()}
-    else if(!trk.lots.length||lotsSigned()!==p){trk.lots=[{side:p>0?'long':'short',qty:Math.abs(p),entry:last,t:Date.now(),stop:stop??null,target:target??null}];trk.group={open:true,pnl:0,flatEq:null};saveOpen()}}
+    else if(!trk.lots.length||lotsSigned()!==p){trk.lots=[{side:p>0?'long':'short',qty:Math.abs(p),entry:avg??last,t:Date.now(),stop:stop??null,target:target??null}];trk.group={open:true,pnl:0,flatEq:null};saveOpen()}}
   trk.pos=p;
   const cur=lotsSigned();
   // stop et objectif lus sur le graphique : le stop de départ de chaque contrat sert à calculer son R
@@ -721,8 +822,11 @@ function applyPos(p,last,eq,stop,target){
   const now=lotsSigned();
   if(p!==0&&Math.abs(p)>Math.abs(now)){
     if(!trk.lots.length&&!trk.group.open){trk.group={open:true,pnl:0,flatEq:trk.flatEq}}
-    const add=Math.abs(p)-Math.abs(now);trk.lots.push({side:newSide,qty:add,entry:last,t:Date.now(),stop:stop??null,target:target??null});
-    said.push((add>1?add+' contrats':'Un contrat')+(trk.lots.length>1?' de plus':'')+' en '+(newSide==='long'?'achat':'vente')+(last?' à '+String(last).replace('.',' virgule '):''));
+    const add=Math.abs(p)-Math.abs(now);
+    // prix d'entrée : tiré du prix moyen affiché par Tradovate quand on l'a (plus précis), sinon le prix actuel
+    let entry=last;if(avg!=null){const prev=trk.lots.reduce((a,l)=>a+(l.entry??avg)*l.qty,0);const e=(avg*Math.abs(p)-prev)/add;entry=isFinite(e)&&Math.abs(e-avg)<60?Math.round(e*100)/100:avg}
+    trk.lots.push({side:newSide,qty:add,entry,t:Date.now(),stop:stop??null,target:target??null});
+    said.push((add>1?add+' contrats':'Un contrat')+(trk.lots.length>1?' de plus':'')+' en '+(newSide==='long'?'achat':'vente')+(entry?' à '+String(entry).replace('.',' virgule '):''));
   }
   // retour à plat : bilan de toute la position
   if(p===0){
@@ -733,7 +837,7 @@ function applyPos(p,last,eq,stop,target){
   if(said.length)speak(said.join('. ')+'.');
 }
 function trackStart(){
-  if(!trk.rect||!capSess.stream)return;trk.on=true;trk.first=true;trk.lastRead=null;trk.sig=null;trk.pos=null;trk.last=0;trk.fails=0;ocrWorker().catch(e=>{trk.msg=niceErr(e.message)});
+  if(!capSess.stream)return;if(trMode()==='auto'){trk.auto=null;trk.rect=null}else if(!trk.rect)return;trk.on=true;trk.first=true;trk.lastRead=null;trk.sig=null;trk.pos=null;trk.last=0;trk.fails=0;ocrWorker().catch(e=>{trk.msg=niceErr(e.message)});
 }
 function trackStop(){trk.on=false;trk.sig=null;trk.pos=null}
 async function calibrate(){
@@ -749,7 +853,7 @@ async function calibrate(){
   cv.onpointermove=e=>{if(!a)return;const b=pt(e);r={x:Math.min(a.x,b.x),y:Math.min(a.y,b.y),w:Math.abs(b.x-a.x),h:Math.abs(b.y-a.y)};draw()};
   cv.onpointerup=()=>{a=null;$('calOk').disabled=!(r&&r.w*cv.width>6&&r.h*cv.height>6)};
   const next=keep=>{got[ZONES[step].k]=keep?r:null;if(step<ZONES.length-1){step++;show();return}
-    trk.rect=got.rect;trk.rectPx=got.rectPx;trk.rectOrd=got.rectOrd;
+    trk.rect=got.rect;trk.rectPx=got.rectPx;trk.rectOrd=got.rectOrd;try{localStorage.setItem('trading-track-mode','manual')}catch(e){}
     try{localStorage.setItem(TR_KEY,JSON.stringify(got.rect));localStorage.setItem(TR_Z,JSON.stringify({rectPx:got.rectPx,rectOrd:got.rectOrd}))}catch(e){}
     $('calib').classList.remove('on');trackStart();render();if(voiceOn)speak('Suivi des trades activé.')};
   $('calCancel').onclick=()=>$('calib').classList.remove('on');
@@ -785,7 +889,7 @@ async function startSess(){
     // minuteur dans un worker : il continue à battre même quand l'appli est derrière Tradovate
     let n=0;const w=new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),1000)'],{type:'text/javascript'})));capSess.worker=w;
     w.onmessage=()=>{if(!capSess.stream)return;if(Date.now()>=capSess.end){endSess(true);return}if(++n%15===0){const el=$('sessLeft');if(el)el.textContent='reste '+until(Math.max(0,Math.round((capSess.end-Date.now())/60000)))}trackTick()};
-    if(trk.rect)trackStart();
+    if(trk.rect||trMode()==='auto')trackStart();
     if(voiceOn)speak('Session lancée pour '+until(len).replace(' h ',' heure ')+'. Bonne session.');
   }catch(e){capMsg=e&&e.name==='NotAllowedError'?'Partage d\'écran refusé : la session n\'a pas démarré.':'Impossible de lancer la capture d\'écran.'}
   render();
@@ -795,6 +899,7 @@ function bindSess(){
   const n=$('capNow');if(n)n.onclick=async()=>{try{await grab('Capture enregistrée')}catch(e){capMsg=niceErr(e.message)}render()};
   const e=$('sessEnd');if(e)e.onclick=()=>endSess(false);
   const ts=$('trSet');if(ts)ts.onclick=calibrate;
+  const ta=$('trAuto');if(ta)ta.onclick=()=>{try{localStorage.setItem('trading-track-mode','auto')}catch(e){}trk.auto=null;trk.rect=null;trk.sig=null;trk.fails=0;if(capSess.stream)trackStart();render()};
   const ps=$('pasteS');if(ps)ps.onclick=pasteClipboard;
   const f=$('capFile');if(f)f.onchange=async ev=>{const file=ev.target.files[0];if(!file)return;capMsg='Envoi…';render();
     try{const url=URL.createObjectURL(file),img=await new Promise((ok,ko)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ko;i.src=url});await saveCapture(await toJpeg(img,img.naturalWidth,img.naturalHeight));URL.revokeObjectURL(url)}catch(x){capMsg=niceErr(x.message)}render()};
