@@ -126,6 +126,7 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
 @keyframes flash{from{background:var(--ambbg)}to{background:transparent}}
 .livehd{display:flex;align-items:center;gap:8px;justify-content:space-between}
 .livehd select{font:inherit;font-size:13px;padding:3px 6px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit}
+.bias{display:inline-block;font-weight:700;font-size:12px;margin-right:6px;color:var(--mute)}.bias.up{color:var(--grn)}.bias.down{color:var(--red)}.live .why{color:var(--mute)}
 .dotlive{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--red);margin-right:6px;animation:pulse 1.6s infinite}
 
 /* risque */
@@ -1362,17 +1363,56 @@ let liveNews=[],newsErr='',newsBusy=false,newsAt=0,newsFirst=true,newsFresh=new 
 const newsLvl=()=>{try{return +localStorage.getItem('trading-news-level')||2}catch(e){return 2}};
 const NSEEN='trading-news-seen';
 function newsSeen(){try{return new Set(JSON.parse(localStorage.getItem(NSEEN)||'[]'))}catch(e){return new Set()}}
+/* ---------- Effet probable de chaque info sur le S&P 500 (hausse / baisse) : règles + IA de Chrome, gratuit ---------- */
+const BIAS_KEY='trading-news-bias';let biasMap={};try{biasMap=JSON.parse(localStorage.getItem(BIAS_KEY)||'{}')}catch(e){}
+const saveBias=()=>{try{const k=Object.keys(biasMap);if(k.length>300)k.slice(0,k.length-300).forEach(x=>delete biasMap[x]);localStorage.setItem(BIAS_KEY,JSON.stringify(biasMap))}catch(e){}};
+const numOf=t=>{const m=/(-?\d+(?:[.,]\d+)?)\s*([%KMB])?/i.exec(t);if(!m)return null;let v=parseFloat(m[1].replace(',','.'));const u=(m[2]||'').toUpperCase();if(u==='K')v*=1e3;if(u==='M')v*=1e6;if(u==='B')v*=1e9;return v};
+// chiffres publiés « X vs Y expected » : on compare au consensus
+const DATA_DIR=[[/\b(cpi|ppi|pce|inflation|prices? index|import prices|wages?|earnings growth)\b/i,-1,'inflation'],[/\b(unemployment rate|jobless|initial claims|continuing claims)\b/i,-1,'emploi'],[/\b(non-?farm|payrolls|adp|retail sales|gdp|ism|pmi|consumer confidence|sentiment|home sales|housing starts|building permits|durable goods|industrial production|factory orders|jolts|job openings)\b/i,1,'activité']];
+function biasRule(t){
+  const vs=/([-+]?\d[\d.,]*\s*[%KMB]?)(?:\s+[a-z]{1,3}\/[a-z]{1,3})?\s*(?:vs\.?|versus)\s*([-+]?\d[\d.,]*\s*[%KMB]?)\s*(?:exp|expected|est|consensus|f'?cast|forecast)?/i.exec(t);
+  if(vs){const d=DATA_DIR.find(([r])=>r.test(t));const a=numOf(vs[1]),e=numOf(vs[2]);
+    if(d&&a!=null&&e!=null){if(a===e)return {b:0,why:'conforme aux attentes'};const up=(a>e?1:-1)*d[1];
+      return {b:up,why:(a>e?'plus':'moins')+' que prévu'+(d[2]==='inflation'?(a>e?' : inflation plus forte, la Fed baisse moins ses taux':' : inflation plus faible, ça aide la Fed à baisser ses taux'):d[2]==='emploi'?(a>e?' : le marché de l\'emploi faiblit':' : l\'emploi tient bien'):(a>e?' : l\'économie tient bien':' : l\'économie ralentit'))}}}
+  const T=t.toLowerCase();
+  if(/\b(rate hike|hikes rates|hawkish|no hurry to cut|in no hurry|higher for longer|not in a hurry|patient on cuts)\b/.test(T))return {b:-1,why:'Fed plus dure : les taux restent hauts'};
+  if(/\b(rate cut|cuts rates|cut rates|dovish|easing|stimulus|ceasefire|truce|peace (deal|talks)|trade (deal|agreement)|tariffs? (paused|delayed|lifted|removed|cut)|exempt)/.test(T))return {b:1,why:'bonne nouvelle pour le marché'};
+  if(/\b(beats?|tops|raises (guidance|outlook)|record (revenue|profit)|strong demand)\b/.test(T)&&/\b(nvidia|apple|microsoft|amazon|meta|alphabet|google|tesla|broadcom|netflix)\b/.test(T))return {b:1,why:'bons résultats d\'une grosse valeur'};
+  if(/\b(misses?|cuts? (guidance|outlook)|warns?|weak (demand|guidance))\b/.test(T)&&/\b(nvidia|apple|microsoft|amazon|meta|alphabet|google|tesla|broadcom|netflix)\b/.test(T))return {b:-1,why:'mauvaise nouvelle d\'une grosse valeur'};
+  if(/\b(new tariffs?|impose[sd]? tariffs?|tariffs? (on|of)|sanctions?|missile|strikes? on|attacks?|invasion|war|shutdown|downgrade|default)\b/.test(T))return {b:-1,why:'risque en plus pour le marché'};
+  if(/\b(oil|crude|brent|wti)\b.*\b(surge|jumps?|spikes?|soars?)\b/.test(T))return {b:-1,why:'pétrole en forte hausse'};
+  if(/\b(yields?)\b.*\b(surge|jumps?|spikes?|soars?|rise)/.test(T))return {b:-1,why:'taux en hausse'};
+  if(/\b(yields?)\b.*\b(fall|drop|slide|tumble)/.test(T))return {b:1,why:'taux en baisse'};
+  return null;
+}
+let biasSess=null,biasBusy=false;
+async function biasAI(t){
+  if(!('LanguageModel' in self))return null;
+  try{if(!biasSess){const a=await LanguageModel.availability({expectedInputs:[{type:'text',languages:['en']}],expectedOutputs:[{type:'text',languages:['en']}]});if(a!=='available')return null;
+      biasSess=await LanguageModel.create({expectedInputs:[{type:'text',languages:['en']}],expectedOutputs:[{type:'text',languages:['en']}],initialPrompts:[{role:'system',content:'You judge the likely short-term effect of a financial news headline on the S&P 500 index. Answer on one line: UP, DOWN or NEUTRAL, then a dash, then a reason of 10 words maximum.'}]})}
+    const s=biasSess.clone?await biasSess.clone():biasSess,r=String(await s.prompt('Headline: '+t)).trim();if(s!==biasSess&&s.destroy)s.destroy();
+    const m=/^\W*(UP|DOWN|NEUTRAL)\W*(.*)$/i.exec(r);if(!m)return null;const b=/up/i.test(m[1])?1:/down/i.test(m[1])?-1:0;
+    const why=m[2]?(await toFr(m[2].replace(/^[-–:\s]+/,'')))||'':'';return {b,why,ai:1};
+  }catch(e){return null}
+}
+async function fillBias(list){
+  if(biasBusy)return;biasBusy=true;let n=0;
+  try{for(const x of list){if(biasMap[x.id])continue;let r=biasRule(x.title);if(!r&&x.impact>=2&&n<6){n++;r=await biasAI(x.title)}if(r)biasMap[x.id]=r}}finally{biasBusy=false;saveBias()}
+}
+const biasTag=x=>{const r=biasMap[x.id];if(!r)return '';return r.b>0?`<span class="bias up" title="${esc(r.why||'')}">▲ plutôt hausse</span>`:r.b<0?`<span class="bias down" title="${esc(r.why||'')}">▼ plutôt baisse</span>`:`<span class="bias">● neutre</span>`};
+const biasSay=x=>{const r=biasMap[x.id];if(!r||!r.b)return '';return (r.b>0?' Plutôt positif pour le S&P':' Plutôt négatif pour le S&P')+(r.why?', '+r.why:'')+'.'};
 function liveHtml(){
   const l=liveNews.slice(0,14);
   const trBtn=('Translator' in self)&&!trl&&!trlNo&&l.length?'<p class="note" style="margin:8px 0 0"><button class="link" id="nTr">Traduire les infos en français</button> (Chrome télécharge la traduction une fois, gratuitement)</p>':'';
   if(!l.length)return `<p class="empty">${newsErr?esc(newsErr):newsAt?'Pas d\'info importante ces 4 dernières heures.':'Chargement des infos…'}</p>`;
-  return `<ul class="news live">${l.map(x=>{const d=new Date(x.at);return `<li class="i${x.impact}${newsFresh.has(x.id)?' new':''}"><span class="hm">${pad(d.getHours())}:${pad(d.getMinutes())}</span><div>${x.impact>=3?'<span class="lbl r">URGENT</span> ':''}<b>${esc(trCache.get(x.title)||x.title)}</b><small title="${esc(x.title)}">${esc(x.src)}${trCache.has(x.title)?'':' · en anglais'}</small></div></li>`}).join('')}</ul>${trBtn}`;
+  return `<ul class="news live">${l.map(x=>{const d=new Date(x.at);return `<li class="i${x.impact}${newsFresh.has(x.id)?' new':''}"><span class="hm">${pad(d.getHours())}:${pad(d.getMinutes())}</span><div>${x.impact>=3?'<span class="lbl r">URGENT</span> ':''}<b>${esc(trCache.get(x.title)||x.title)}</b><small title="${esc(x.title)}">${biasTag(x)}${biasMap[x.id]?.why?'<span class="why">'+esc(biasMap[x.id].why)+'</span> · ':''}${esc(x.src)}${trCache.has(x.title)?'':' · en anglais'}</small></div></li>`}).join('')}</ul>${trBtn}`;
 }
 async function pollNews(){
   if(!session||newsBusy||(document.hidden&&!voiceOn))return;
   newsBusy=true;
   try{const r=await fn('news');liveNews=(r.items||[]).sort((a,b)=>b.at-a.at);newsErr='';newsAt=Date.now();
     for(const x of liveNews.slice(0,14))await toFr(x.title);
+    await fillBias(liveNews.slice(0,14));
     const seen=newsSeen(),lvl=newsLvl(),now=Date.now(),toSay=[];newsFresh=new Set();
     for(const x of liveNews.slice().reverse()){
       if(seen.has(x.id))continue;seen.add(x.id);
@@ -1385,7 +1425,7 @@ async function pollNews(){
     newsFirst=false;
     // à l'activation de la voix : on rappelle la dernière info urgente de moins de 10 min
     if(newsIntro&&voiceOn){newsIntro=false;const u=liveNews.find(x=>x.impact>=3&&now-x.at<10*60000);if(u&&!toSay.includes(u))toSay.unshift(u)}
-    for(const x of toSay.slice(-4))await sayEn(x.impact>=3?'Urgent. ':'Info. ',x.title);
+    for(const x of toSay.slice(-4)){await sayEn(x.impact>=3?'Urgent. ':'Info. ',x.title);const bs=biasSay(x);if(bs)speak(bs)}
   }catch(e){newsErr='Infos indisponibles pour l\'instant ('+niceErr(e.message)+').'}
   finally{newsBusy=false;const c=$('liveCard');if(c)c.innerHTML=liveHtml()}
 }
