@@ -1030,9 +1030,29 @@ function dictate(btn,field,after){
   r.onend=()=>{rec=null;field.value=(base+fin).trim();btn.classList.remove('on');if(lab&&old)lab.textContent=old;after&&after(field.value)};
   try{r.start();rec=r;btn.classList.add('on');if(lab&&old)lab.textContent='J\'écoute… touche pour arrêter'}catch(e){msg('Impossible de lancer la dictée.')}
 }
+/* ---------- Coach avec Gemini (Google, offre gratuite) : bien meilleur pour lire les graphiques ; l'IA de Chrome reste en secours ---------- */
+const GEM_MODELS=['gemini-flash-latest','gemini-flash-lite-latest'];
+const gemKey=()=>String(settings().geminiKey||'').trim();
+const b64c=c=>c.toDataURL('image/jpeg',.85).split(',')[1];
+async function askGemini(sys){
+  const contents=turns.filter(t=>t.content!=='…').map(t=>({role:t.role==='assistant'?'model':'user',parts:[...(t.imgs||[]).map(d=>({inline_data:{mime_type:'image/jpeg',data:d}})),{text:t.role==='assistant'?(t.raw||t.content):t.prompt||t.content}]}));
+  let last=null;
+  for(const m of GEM_MODELS){
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':gemKey()},body:JSON.stringify({systemInstruction:{parts:[{text:sys}]},contents,generationConfig:{temperature:.4,maxOutputTokens:4096}})});
+    const j=await r.json().catch(()=>({}));
+    if(r.ok){const t=(j.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('');if(t.trim())return t;last=new Error('réponse vide');continue}
+    last=new Error((r.status===429?'LIMIT ':r.status===400||r.status===403?'KEY ':'')+(j.error?.message||('Erreur '+r.status)));
+    if(r.status===400||r.status===403)break; // clé refusée : inutile d'essayer l'autre modèle
+  }
+  throw last||new Error('Gemini indisponible');
+}
+function gemSys(){
+  const pos=trk.pos?`\n\nSa position en cours (lue sur Tradovate) : ${trk.pos>0?'achat':'vente'} de ${Math.abs(trk.pos)} contrat(s)${trk.lots[0]?.entry!=null?' à '+trk.lots[0].entry:''}${trk.stop!=null?', stop '+trk.stop:''}${trk.target!=null?', objectif '+trk.target:''}.`:'\n\nIl n\'a pas de position en cours.';
+  return system()+pos+`\n\nIl te parle à l'oral (sa phrase est transcrite, elle peut contenir des fautes) et t'envoie des captures de ses écrans Tradovate prises à l'instant. Termine ton texte par une ligne « **Verdict** : » avec J'Y VAIS, J'ATTENDS ou JE N'Y VAIS PAS, et pourquoi en une phrase.`;
+}
 /* ---------- Coach en direct : l'IA de Chrome (Gemini Nano, sur ton PC, gratuite) regarde tes écrans et écoute ton plan ---------- */
 const COACH_URL='https://claude.ai/artifact/XvBBohWDmZAgbZkHBcFFQs';
-let nano={state:'?',pct:0,sess:null},coachScreens=[],coachTalking=false;
+let nano={state:'?',pct:0,sess:null},coachScreens=[],coachTalking=false,gemEditing=false;
 const NANO_OPTS={expectedInputs:[{type:'text',languages:['en']},{type:'image'}],expectedOutputs:[{type:'text',languages:['en']}]};
 async function nanoCheck(){
   if(!('LanguageModel' in self)){nano.state='none';return}
@@ -1072,10 +1092,23 @@ async function nanoSession(){
 }
 async function askCoach(said,withScreens){
   if(!('LanguageModel' in self)){coachErr='L\'IA de Chrome n\'est pas disponible dans ce navigateur. Mets Chrome à jour (version 148 ou plus).';render();return}
-  coachBusy=true;coachErr='';turns.push({role:'user',content:said||'Analyse mes écrans.'});render();
+  coachBusy=true;coachErr='';const ut={role:'user',content:said||'Analyse mes écrans.'};turns.push(ut);render();
   try{
     const imgs=withScreens?await grabScreens():[];
     if(withScreens&&!imgs.length)throw new Error('Aucun écran partagé : lance ta session ou clique sur « Partager mon écran ».');
+    if(gemKey()){
+      try{
+        if(withScreens){ut.imgs=imgs.map(b64c);ut.prompt=(said?'Ce que je veux faire : '+said:'Analyse mes écrans et dis-moi ce que tu ferais.')+' ('+imgs.length+' capture(s) de mes écrans, prises à l\'instant)'}
+        const raw=await askGemini(gemSys()),pr=parseCharts(raw);
+        turns.push({role:'assistant',content:pr.text||'Le coach a dessiné son plan sur ta capture ci-dessous.',raw,charts:pr.charts,gem:1});
+        if(autoRead())setTimeout(()=>readTurn(turns.length-1),200);
+        coachBusy=false;render();const c=$('chat');if(c)c.lastElementChild?.scrollIntoView({behavior:'smooth',block:'start'});return;
+      }catch(e){
+        if(/^KEY /.test(e.message)){throw new Error('Google refuse la clé Gemini : vérifie-la dans le coach (« Changer la clé »).')}
+        coachErr=(/^LIMIT /.test(e.message)?'Limite gratuite de Gemini atteinte pour le moment : ':'Gemini ne répond pas : ')+'je passe sur l\'IA de Chrome pour cette réponse.';
+        if(!('LanguageModel' in self))throw new Error(coachErr.replace(' : je passe sur l\'IA de Chrome pour cette réponse.','. Réessaie dans une minute.'));
+      }
+    }
     if(withScreens)nano.sess=null; // nouvelle analyse = nouveau regard (contexte à jour)
     const s=await nanoSession();
     const content=[{type:'text',value:withScreens?`The trader says (in French): "${said||'Analyse my screens and tell me what you would do.'}". Here ${imgs.length>1?'are '+imgs.length+' screenshots':'is a screenshot'} of his screen${imgs.length>1?'s':''}, taken right now.`:`The trader asks (in French): "${said}"`},...imgs.map(c=>({type:'image',value:c}))];
@@ -1095,10 +1128,11 @@ function coachView(){
   const st=settings(),scr=[capSess.stream,...coachScreens].filter(s=>s&&s.getVideoTracks()[0]?.readyState==='live').length;
   const ia=nano.state==='available'?'<span class="up">IA du coach prête</span>':nano.state==='downloading'?`Téléchargement de l'IA du coach… ${nano.pct||0} %`:nano.state==='downloadable'?'<button class="btn soft" id="nanoGet">Installer l\'IA du coach (une seule fois)</button>':nano.state==='none'||nano.state==='unavailable'?'<span class="down">L\'IA de Chrome n\'est pas disponible sur ce PC (il faut Chrome 148+, 16 Go de mémoire et 22 Go libres).</span>':'Vérification de l\'IA…';
   return `<div class="cols"><div>
-    <h2>Coach en direct <small>gratuit, sur ton PC</small></h2>
+    <h2>Coach en direct <small>gratuit</small></h2>
     <div class="card">
       <p style="margin:0 0 10px">Clique sur le micro et dis ce que tu veux faire. Le coach regarde ${scr>1?'tes '+scr+' écrans':'ton écran'} à ce moment-là et te dit ce qu'il en pense, à voix haute.</p>
-      <div class="row" style="margin:0 0 10px;align-items:center">${ia}</div>
+      <div class="row" style="margin:0 0 10px;align-items:center">${gemKey()?'<span class="up">Coach : Gemini (Google, gratuit)</span> <button class="link" id="gemEdit">Changer la clé</button>':ia}</div>
+      ${!gemKey()||gemEditing?`<div class="card" style="background:var(--accbg);border:0;margin:0 0 12px"><b>Rends le coach bien plus fort, gratuitement</b><ol style="margin:6px 0 8px;padding-left:20px;font-size:14px"><li>Va sur <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> et connecte-toi avec ton compte Google.</li><li>Clique sur « Create API key » (aucune carte bancaire).</li><li>Copie la clé et colle-la ici.</li></ol><div class="row" style="margin:0"><input id="gemKey" type="password" autocomplete="off" placeholder="Colle ta clé Gemini ici" style="flex:1;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:16px"><button class="btn" id="gemSave">Enregistrer</button></div><p class="note" style="margin:6px 0 0">Offre gratuite de Google : quelques analyses par minute, largement assez pour tes sessions. En échange, Google peut utiliser ce que tu lui envoies pour améliorer ses modèles.</p></div>`:''}
       <div class="row" style="margin:0 0 12px">
         <span class="mute" style="font-size:14px">${scr?scr+' écran'+(scr>1?'s':'')+' partagé'+(scr>1?'s':''):'Aucun écran partagé'}</span>
         ${capSess.stream||coachScreens.length?'':'<button class="btn ghost" id="scrAdd1">Partager mon écran</button>'}
@@ -1114,12 +1148,12 @@ function coachView(){
       ${shots.length?`<div class="thumbs" id="thumbs">${shots.map((s,i)=>`<div><img src="data:image/jpeg;base64,${s.data}" alt="Capture ${i+1}"><button data-rm="${i}" aria-label="Retirer">×</button></div>`).join('')}</div>`:'<p class="note" style="margin:8px 0 0">Tu peux aussi coller une capture (Ctrl + V), par exemple ton graphique 30 min ou 4 h.</p>'}
     </div>
     <h2>Réponse du coach</h2>
-    <div id="chat">${turns.map((t,i)=>t.role==='user'?`<div class="bubble me">${esc(t.content)}</div>`:`<div class="bubble ai">${fmtAi(t.content)}${TTS&&t.content!=='…'?`<div><button class="say${sayingIdx===i?' on':''}" data-say="${i}">${SPK}<span>${sayingIdx===i?'Arrêter la lecture':'Écouter'}</span></button></div>`:''}</div>`).join('')}
+    <div id="chat">${turns.map((t,i)=>t.role==='user'?`<div class="bubble me">${esc(t.content)}</div>`:`<div class="bubble ai">${fmtAi(t.content)}${TTS&&t.content!=='…'?`<div><button class="say${sayingIdx===i?' on':''}" data-say="${i}">${SPK}<span>${sayingIdx===i?'Arrêter la lecture':'Écouter'}</span></button></div>`:''}</div>${(t.charts||[]).length?`<div class="plans">${t.charts.map((c,j)=>`<figure><canvas data-chart="${i}_${j}" aria-label="Écran annoté par le coach"></canvas><figcaption><b>Le plan du coach · écran ${esc(c.image||j+1)}</b><span class="legend"><span><i style="background:#ff4d63"></i>résistance / stop</span><span><i style="background:#22c55e"></i>support / objectif</span><span><i style="background:#3b82f6"></i>entrée</span><span><i style="background:#f59e0b"></i>scénario 2 h</span></span></figcaption></figure>`).join('')}</div>`:''}`).join('')}
       ${coachBusy?'<div class="wait"><div class="spin"></div>Le coach regarde tes écrans…</div>':''}
       ${coachErr?'<p class="msg">'+esc(coachErr)+'</p>':''}</div>
     ${turns.length&&!coachBusy?'<div class="ask"><input id="q" placeholder="Une question au coach ?" enterkeyhint="send">'+(SR?'<button type="button" class="btn ghost mic ico" id="micQ" aria-label="Dicter la question"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span hidden></span></button>':'')+'<button class="btn" id="qBtn">Envoyer</button></div>':''}
     <p class="msg" id="micMsg"></p>
-    <p class="note">L'IA du coach tourne dans Chrome, sur ton PC : gratuite, illimitée, rien ne part sur internet. Elle est moins fine que Claude pour lire les graphiques. Pour une analyse approfondie, tu peux aussi <a href="${COACH_URL}" target="_blank" rel="noopener">ouvrir le coach Claude</a>.</p>
+    <p class="note">${gemKey()?'Le coach utilise Gemini, l\'IA de Google, avec son offre gratuite. Si la limite gratuite est atteinte, l\'IA de Chrome (sur ton PC) prend le relais.':'Sans clé Gemini, le coach utilise l\'IA de Chrome, sur ton PC : gratuite et illimitée, mais moins fine pour lire les graphiques.'}</p>
   </div><div class="side">
     <h2>Ma stratégie <small>le coach s'en sert</small></h2>
     <div class="card"><label class="f" style="margin-top:0"><textarea id="strat" style="min-height:240px">${esc(st.strategy)}</textarea></label><p class="note" id="stratNote">Enregistrée automatiquement.</p></div>
@@ -1127,6 +1161,9 @@ function coachView(){
 }
 async function addScreen(){try{const st=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:1},audio:false});coachScreens.push(st);st.getVideoTracks()[0].addEventListener('ended',()=>{coachScreens=coachScreens.filter(x=>x!==st);if(tab==='coach')render()})}catch(e){}render()}
 function bindCoach(){
+  const ge=$('gemEdit');if(ge)ge.onclick=()=>{gemEditing=true;render()};
+  const gs=$('gemSave');if(gs)gs.onclick=()=>{const v=$('gemKey').value.trim();if(!v)return;put('settings','main',{...settings(),geminiKey:v});gemEditing=false;coachErr='';render()};
+  document.querySelectorAll('#chat [data-chart]').forEach(cv=>{const [i,j]=cv.dataset.chart.split('_').map(Number),c=turns[i]?.charts?.[j];let u=null;for(let k=i;k>=0;k--)if(turns[k].imgs){u=turns[k];break}const im=c&&u&&u.imgs[(+c.image||j+1)-1];if(!im){cv.closest('figure').hidden=true;return}drawPlan(cv,im,c);cv.onclick=()=>{$('zoomImg').src=cv.toDataURL('image/jpeg',.9);$('zoom').classList.add('on')}});
   if(nano.state==='?')nanoCheck().then(()=>{if(tab==='coach')render()});
   const ng=$('nanoGet');if(ng)ng.onclick=async()=>{nano.state='downloading';render();try{await getTranslator();await nanoSession()}catch(e){coachErr='Téléchargement impossible : '+(e.message||e)}await nanoCheck();render()};
   const a1=$('scrAdd1'),a2=$('scrAdd');if(a1)a1.onclick=addScreen;if(a2)a2.onclick=addScreen;
