@@ -304,6 +304,10 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
 .trow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;font-size:15px}
 .trow select,.trow input[type=time]{padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:16px}
 .login{max-width:440px;margin:24px auto}
+.live{background:var(--accbg);border-radius:12px;padding:12px 14px;margin:0 0 14px}
+.live.on{background:var(--card);border:2px solid var(--acc)}
+.lvl{height:5px;border-radius:3px;background:color-mix(in srgb,var(--ink) 10%,transparent);margin:10px 0;overflow:hidden}.lvl i{display:block;height:100%;width:0;background:var(--grn);transition:width .1s}
+.livelog{max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
 </style>
 </head>
 <body>
@@ -1177,13 +1181,169 @@ async function askCoach(said,withScreens){
 }
 // titres des parties traduits proprement
 function frHeads(t){return t.replace(/^\s*(Tendance|Trend)\s*:/gim,'**Tendance** :').replace(/^\s*(Niveaux clés|Niveaux importants|Key levels)\s*:/gim,'**Niveaux importants** :').replace(/^\s*(Votre|Ton|Ta) idée\s*[-–]\s*ce qui (fonctionne|marche)\s*:/gim,'**Ton idée : ce qui tient** :').replace(/^\s*(Votre|Ton|Ta) idée\s*[-–]\s*ce qui (ne va pas|est faux|cloche|ne fonctionne pas)\s*:/gim,'**Ton idée : ce qui coince** :').replace(/^\s*(Entrées possibles|Points d'entrée possibles)\s*:/gim,'**Entrées possibles** :').replace(/^\s*(Attention|Faites attention|Fais attention)\s*:/gim,'**Attention** :').replace(/^\s*(Verdict)\s*:/gim,'**Verdict** :').replace(/\bvous\b/gi,'tu').replace(/\bvotre\b/gi,'ton').replace(/\bvos\b/gi,'tes')}
+/* ---------- Coach en direct par la voix : Gemini Live (Google, offre gratuite) t'entend, voit tes fenêtres et te répond aussitôt, avec une voix naturelle ---------- */
+const LIVE_URL='wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+const LIVE_PREF=['gemini-3.8-live','gemini-3.1-flash-live-preview','gemini-2.5-flash-native-audio-preview-12-2025','gemini-2.5-flash-native-audio-preview-09-2025'];
+const LIVE_VOICES=[['Charon','Charon : homme, posé'],['Puck','Puck : homme, dynamique'],['Orus','Orus : homme, grave'],['Fenrir','Fenrir : homme, énergique'],['Kore','Kore : femme, ferme'],['Aoede','Aoede : femme, douce']];
+let live={on:false,ready:false,state:'',ws:null,models:null,mi:0,hi:true,handle:null,greeted:false,mic:null,micCtx:null,outCtx:null,next:0,srcs:[],timers:[],log:[],role:null,muted:false,err:'',frames:0,tries:0,ctxSig:'',ctxAt:0,vids:new Map(),lvl:0};
+const liveVoice=()=>{try{return localStorage.getItem('trading-live-voice')||'Charon'}catch(e){return 'Charon'}};
+const ab64=buf=>{const u=new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)};
+async function liveModels(){
+  if(live.models)return live.models;
+  let names=[];
+  try{const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',{headers:{'x-goog-api-key':gemKey()}});
+    if(r.status===400||r.status===403)throw new Error('KEY');
+    const j=await r.json();names=(j.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('bidiGenerateContent')).map(m=>String(m.name).replace(/^models\//,''))}
+  catch(e){if(e.message==='KEY')throw new Error('Google refuse la clé Gemini : vérifie-la avec « Changer la clé ».')}
+  const ver=n=>parseFloat((n.match(/gemini-(?:live-)?(\d+(?:\.\d+)?)/)||[])[1]||0),pi=n=>{const i=LIVE_PREF.indexOf(n);return i<0?99:i};
+  const ok=names.filter(n=>/live|native-audio/i.test(n)&&!/tts/i.test(n)).sort((a,b)=>ver(b)-ver(a)||pi(a)-pi(b)||(/preview/.test(a)?1:0)-(/preview/.test(b)?1:0));
+  live.models=ok.length?ok:LIVE_PREF.slice();return live.models;
+}
+function liveCtx(){
+  const d=today(),pnl=tradesSorted().filter(t=>t.date===d).reduce((a,t)=>a+tradeCalc(t).usd,0),RP=riskPlan();
+  const pos=trk.pos?`${trk.pos>0?'achat':'vente'} de ${Math.abs(trk.pos)} contrat(s)${trk.lots[0]?.entry!=null?' à '+trk.lots[0].entry:''}${trk.stop!=null?', stop '+trk.stop:''}${trk.target!=null?', objectif '+trk.target:''}`:'aucune position';
+  const up=evs().filter(e=>e.date===d&&mins(e.time)>=nowMin()-5).slice(0,6).map(e=>`${e.time} ${e.title}${isBig(e)?' (grosse annonce)':''}`).join(' ; ')||'aucune';
+  return `Position : ${pos}.${trk.px!=null?' Dernier prix : '+trk.px+'.':''} Résultat du jour : ${pnl.toFixed(2)} $. Perte maximale de la session : ${RP.lim.toFixed(2)} $ (il reste ${(RP.lim+Math.min(0,pnl)).toFixed(2)} $). Annonces à venir (heure de Paris) : ${up}.`;
+}
+function liveSys(){
+  const n=new Date();
+  return `Tu es le coach de trading, en direct, d'un scalpeur sur le MES (micro E-mini S&P 500) en graphique 1 minute. Tu lui parles à l'oral, en français, comme un vrai coach assis à côté de lui : voix naturelle, ton direct et chaleureux, phrases courtes, jamais de listes, de titres ni de symboles.
+Tu vois en continu ses fenêtres Tradovate : une image environ chaque seconde, les fenêtres côte à côte s'il y en a plusieurs. Quand il te parle d'une idée de trade, regarde le graphique et réponds vite : la tendance, le niveau clé, où mettre le stop (10 points maximum, 15 au grand maximum), ce qui tient, ce qui coince, puis ton avis clair : j'y vais, j'attends, ou je n'y vais pas. S'il force un trade ou s'il est en colère, dis-le franchement.
+Ne cite un prix que si tu le lis clairement sur l'écran ; sinon dis que tu le lis mal. Un point vaut 5 dollars par contrat.
+Les messages qui commencent par [Appli] viennent de son appli de trading : exécutions au prix exact, position, annonces économiques. Quand un message [Appli] demande une annonce, dis-la en une phrase naturelle, puis ajoute un conseil court seulement s'il est utile. Les messages [Appli] marqués « contexte » servent juste à te tenir au courant : n'y réponds pas.
+Réponds en une à quatre phrases, sauf s'il te demande plus. S'il te coupe la parole, arrête-toi et écoute.
+Sa stratégie : ${settings().strategy}
+Nous sommes le ${today()}, il est ${pad(n.getHours())}:${pad(n.getMinutes())} à Paris. ${liveCtx()}`;
+}
+function liveSend(o){if(live.ws&&live.ws.readyState===1&&live.ready){try{live.ws.send(JSON.stringify(o));return true}catch(e){}}return false}
+function liveSay(text,lang){return liveSend({clientContent:{turns:[{role:'user',parts:[{text:lang==='en'?'[Appli] Info qui tombe, en anglais : traduis-la et annonce-la en français, en une phrase : '+text:'[Appli] À annoncer : '+text}]}],turnComplete:true}})}
+function liveNote(){const c=liveCtx();if(c===live.ctxSig&&Date.now()-live.ctxAt<60000)return;if(liveSend({clientContent:{turns:[{role:'user',parts:[{text:'[Appli] (contexte, ne réponds pas) '+c}]}],turnComplete:false}})){live.ctxSig=c;live.ctxAt=Date.now()}}
+function liveLog(role,text){
+  if(!text)return;
+  const l=live.log[live.log.length-1];
+  if(l&&l.role===role&&live.role===role)l.text+=text;else{live.log.push({role,text});live.role=role;if(live.log.length>40)live.log.shift()}
+  livePaint();
+}
+let livePaintQ=false;
+function livePaint(){if(livePaintQ)return;livePaintQ=true;requestAnimationFrame(()=>{livePaintQ=false;
+  const el=$('liveLog');if(el){el.innerHTML=live.log.map(l=>`<div class="bubble ${l.role==='me'?'me':'ai'}">${esc(l.text.trim())}</div>`).join('')||'<p class="mute" style="margin:0">Parle : ce que tu dis et ce que répond le coach s\'affichent ici.</p>';el.scrollTop=el.scrollHeight}
+  const st=$('liveState');if(st)st.textContent=live.state;
+  const lv=$('liveLvl');if(lv)lv.style.width=Math.min(100,Math.round(live.lvl*400))+'%';
+  const fr=$('liveFr');if(fr)fr.textContent=liveScreens().length?liveScreens().length+' fenêtre'+(liveScreens().length>1?'s':'')+' vue'+(liveScreens().length>1?'s':'')+' en direct':'aucune fenêtre partagée : il ne voit rien';
+})}
+function liveScreens(){return [capSess.stream,...coachScreens].filter(s=>s&&s.getVideoTracks()[0]?.readyState==='live')}
+function liveVid(s){let v=live.vids.get(s);if(!v){v=document.createElement('video');v.muted=true;v.playsInline=true;v.srcObject=s;v.play().catch(()=>{});live.vids.set(s,v)}return v}
+function liveFrame(){
+  if(!live.ready)return;
+  const vs=liveScreens().map(liveVid).filter(v=>v.videoWidth);if(!vs.length)return;
+  const H=Math.min(1080,...vs.map(v=>v.videoHeight)),ws=vs.map(v=>Math.round(v.videoWidth*H/v.videoHeight)),W=ws.reduce((a,b)=>a+b,0),MAX=live.hi?2560:1600,k=Math.min(1,MAX/W);
+  const c=document.createElement('canvas');c.width=Math.round(W*k);c.height=Math.round(H*k);const g=c.getContext('2d');let x=0;
+  vs.forEach((v,i)=>{g.drawImage(v,x*k,0,ws[i]*k,H*k);x+=ws[i]});
+  if(liveSend({realtimeInput:{video:{data:c.toDataURL('image/jpeg',.72).split(',')[1],mimeType:'image/jpeg'}}}))live.frames++;
+}
+function livePlay(b64){
+  const ctx=live.outCtx;if(!ctx)return;
+  const bin=atob(b64),n=bin.length>>1,buf=ctx.createBuffer(1,n,24000),ch=buf.getChannelData(0);
+  for(let i=0;i<n;i++){let v=bin.charCodeAt(2*i)|(bin.charCodeAt(2*i+1)<<8);if(v>=32768)v-=65536;ch[i]=v/32768}
+  const src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);
+  const t=Math.max(ctx.currentTime+.03,live.next);src.start(t);live.next=t+buf.duration;live.srcs.push(src);
+  src.onended=()=>{live.srcs=live.srcs.filter(x=>x!==src);if(!live.srcs.length&&live.on){live.state=live.muted?'Micro coupé':'À l\'écoute';livePaint()}};
+  if(live.state!=='Le coach parle'){live.state='Le coach parle';livePaint()}
+}
+function liveHush(){live.srcs.forEach(s=>{try{s.stop()}catch(e){}});live.srcs=[];live.next=0}
+async function liveConnect(){
+  const models=await liveModels(),m=models[Math.min(live.mi,models.length-1)];
+  live.ready=false;live.state=live.handle?'Reconnexion…':'Connexion au coach…';livePaint();
+  const ws=new WebSocket(LIVE_URL+'?key='+encodeURIComponent(gemKey()));live.ws=ws;
+  ws.onopen=()=>ws.send(JSON.stringify({setup:{model:'models/'+m,
+    generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:liveVoice()}}},...(live.hi?{mediaResolution:'MEDIA_RESOLUTION_HIGH'}:{})},
+    systemInstruction:{parts:[{text:liveSys()}]},inputAudioTranscription:{},outputAudioTranscription:{},
+    contextWindowCompression:{slidingWindow:{}},sessionResumption:live.handle?{handle:live.handle}:{}}}));
+  ws.onmessage=async ev=>{
+    if(ws!==live.ws)return;
+    let j;try{j=JSON.parse(typeof ev.data==='string'?ev.data:await ev.data.text())}catch(e){return}
+    if(j.setupComplete){live.ready=true;live.tries=0;live.err='';live.model=m;live.state=live.muted?'Micro coupé':'À l\'écoute';livePaint();if(tab==='coach')render();
+      liveFrame();if(!live.greeted){live.greeted=true;setTimeout(()=>liveSend({clientContent:{turns:[{role:'user',parts:[{text:'[Appli] La conversation démarre. Salue-le en une phrase et dis en une phrase ce que tu vois sur ses écrans.'}]}],turnComplete:true}}),1200)}return}
+    const sc=j.serverContent;
+    if(sc){
+      if(sc.interrupted){liveHush();live.role=null}
+      for(const p of sc.modelTurn?.parts||[])if(p.inlineData&&/^audio/.test(p.inlineData.mimeType||'audio'))livePlay(p.inlineData.data);
+      if(sc.inputTranscription?.text)liveLog('me',sc.inputTranscription.text);
+      if(sc.outputTranscription?.text)liveLog('ai',sc.outputTranscription.text);
+      if(sc.turnComplete)live.role=null;
+    }
+    if(j.sessionResumptionUpdate?.resumable&&j.sessionResumptionUpdate.newHandle)live.handle=j.sessionResumptionUpdate.newHandle;
+    if(j.goAway){live.renew=true;setTimeout(()=>{if(ws===live.ws)ws.close()},300)}
+  };
+  ws.onclose=ev=>{
+    if(ws!==live.ws)return;
+    const was=live.ready,why=String(ev.reason||'');live.ready=false;
+    if(!live.on)return;
+    if(!was&&!live.renew){
+      // la connexion a été refusée avant de démarrer : on essaie une autre réglage ou un autre modèle
+      if(/quota|exhaust|rate|limit/i.test(why)){live.err='Limite gratuite de Gemini atteinte pour le moment. Réessaie dans quelques minutes.';liveStop();return}
+      if(/api key|permission|unauth|key not valid/i.test(why)||ev.code===1008&&/key/i.test(why)){live.err='Google refuse la clé Gemini : vérifie-la avec « Changer la clé ».';liveStop();return}
+      if(live.hi&&/resolution|invalid|unknown name/i.test(why)){live.hi=false;setTimeout(liveConnect,200);return}
+      if(live.mi<(live.models||[]).length-1){live.mi++;live.hi=true;setTimeout(liveConnect,200);return}
+      live.err='Le coach en direct ne répond pas'+(why?' ('+why+')':'')+'.';liveStop();return;
+    }
+    live.renew=false;
+    if(++live.tries>5){live.err='Connexion perdue avec le coach. Relance la conversation.';liveStop();return}
+    setTimeout(()=>{if(live.on)liveConnect().catch(e=>{live.err=e.message;liveStop()})},live.tries>1?1500:200);
+  };
+}
+async function liveStart(){
+  if(!gemKey()){coachErr='Ajoute d\'abord ta clé Gemini (gratuite) ci-dessous.';render();return}
+  live={...live,on:true,ready:false,err:'',log:[],role:null,frames:0,tries:0,mi:0,hi:true,handle:null,greeted:false,muted:false,renew:false,state:'Ouverture du micro…'};
+  if(TTS)speechSynthesis.cancel();render();
+  try{
+    live.outCtx=new AudioContext({sampleRate:24000});
+    live.mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
+    live.micCtx=new AudioContext({sampleRate:16000});
+    const code="class P extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(1600);this.n=0}process(i){const c=i[0]&&i[0][0];if(c)for(let k=0;k<c.length;k++){this.b[this.n++]=c[k];if(this.n===this.b.length){this.port.postMessage(this.b.slice());this.n=0}}return true}}registerProcessor('pcm-out',P)";
+    const url=URL.createObjectURL(new Blob([code],{type:'application/javascript'}));await live.micCtx.audioWorklet.addModule(url);URL.revokeObjectURL(url);
+    const node=new AudioWorkletNode(live.micCtx,'pcm-out');live.micCtx.createMediaStreamSource(live.mic).connect(node);
+    node.port.onmessage=e=>{const f=e.data;let s=0;const pcm=new Int16Array(f.length);for(let i=0;i<f.length;i++){const v=Math.max(-1,Math.min(1,f[i]));s+=v*v;pcm[i]=v<0?v*32768:v*32767}
+      live.lvl=live.muted?0:Math.sqrt(s/f.length);livePaint();if(!live.muted)liveSend({realtimeInput:{audio:{data:ab64(pcm.buffer),mimeType:'audio/pcm;rate=16000'}}})};
+    await liveConnect();
+    live.timers=[setInterval(liveFrame,1000),setInterval(liveNote,20000)];
+  }catch(e){live.err=/Permission|NotAllowed/i.test(e.name+e.message)?'Chrome a refusé le micro : autorise-le (icône à gauche de l\'adresse) puis réessaie.':(e.message||'Impossible de démarrer.');liveStop()}
+}
+function liveStop(){
+  live.on=false;live.ready=false;live.state='';
+  live.timers.forEach(clearInterval);live.timers=[];
+  try{live.ws&&live.ws.close()}catch(e){}live.ws=null;
+  liveHush();
+  try{live.mic&&live.mic.getTracks().forEach(t=>t.stop())}catch(e){}live.mic=null;
+  try{live.micCtx&&live.micCtx.close()}catch(e){}try{live.outCtx&&live.outCtx.close()}catch(e){}live.micCtx=live.outCtx=null;
+  live.vids.forEach(v=>{v.srcObject=null});live.vids=new Map();
+  if(tab==='coach')render();
+}
+function liveCoachHtml(){
+  const mic=`<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`;
+  if(!gemKey())return `<div class="live"><b>Conversation en direct avec le coach</b><p class="mute" style="margin:4px 0 0">Tu lui parles, il voit tes fenêtres Tradovate et te répond tout de suite, avec une voix naturelle. Il faut ta clé Gemini gratuite (ci-dessous).</p></div>`;
+  if(!live.on)return `<div class="live"><b>Conversation en direct avec le coach</b><p style="margin:4px 0 10px">Tu lui parles comme à quelqu'un à côté de toi : il voit tes fenêtres Tradovate en continu, te répond tout de suite avec une voix naturelle, et tu peux lui couper la parole.</p>
+<div class="row" style="margin:0;align-items:center"><button class="btn mic" id="liveGo">${mic}<span>Parler en direct</span></button><select id="liveVoice" aria-label="Voix du coach">${LIVE_VOICES.map(([v,l])=>`<option value="${v}" ${v===liveVoice()?'selected':''}>${l}</option>`).join('')}</select></div>
+<p class="note" style="margin:8px 0 0">Partage tes 2 fenêtres Tradovate avec « Partager mon écran » puis « Ajouter un autre écran ». Avec un casque, il ne s'entend pas lui-même.</p>${live.err?'<p class="msg">'+esc(live.err)+'</p>':''}</div>`;
+  return `<div class="live on"><div class="row" style="margin:0;align-items:center;justify-content:space-between"><span><span class="recdot"></span><b id="liveState">${esc(live.state)}</b> · <span class="mute" id="liveFr"></span></span>
+<span class="row" style="margin:0"><button class="btn ghost" id="liveMute">${live.muted?'Rallumer le micro':'Couper le micro'}</button><button class="btn" id="liveEnd">Arrêter</button></span></div>
+<div class="lvl"><i id="liveLvl"></i></div><div id="liveLog" class="livelog"></div></div>`;
+}
+function bindLive(){
+  const g=$('liveGo');if(g)g.onclick=liveStart;
+  const v=$('liveVoice');if(v)v.onchange=()=>{try{localStorage.setItem('trading-live-voice',v.value)}catch(e){}};
+  const e=$('liveEnd');if(e)e.onclick=liveStop;
+  const m=$('liveMute');if(m)m.onclick=()=>{live.muted=!live.muted;live.state=live.muted?'Micro coupé':'À l\'écoute';render()};
+  livePaint();
+}
 function coachView(){
   const st=settings(),scr=[capSess.stream,...coachScreens].filter(s=>s&&s.getVideoTracks()[0]?.readyState==='live').length;
   const ia=nano.state==='available'?'<span class="up">IA du coach prête</span>':nano.state==='downloading'?`Téléchargement de l'IA du coach… ${nano.pct||0} %`:nano.state==='downloadable'?'<button class="btn soft" id="nanoGet">Installer l\'IA du coach (une seule fois)</button>':nano.state==='none'||nano.state==='unavailable'?'<span class="down">L\'IA de Chrome n\'est pas disponible sur ce PC (il faut Chrome 148+, 16 Go de mémoire et 22 Go libres).</span>':'Vérification de l\'IA…';
   return `<div class="cols"><div>
     <h2>Coach en direct <small>gratuit</small></h2>
     <div class="card">
-      <p style="margin:0 0 10px">Clique sur le micro et dis ce que tu veux faire. Le coach regarde ${scr>1?'tes '+scr+' écrans':'ton écran'} à ce moment-là et te dit ce qu'il en pense, à voix haute.</p>
+      ${liveCoachHtml()}
+      <p style="margin:0 0 10px">${live.on?'Tu peux aussi demander une analyse écrite, avec le plan dessiné sur ta capture :':'Ou bien, analyse écrite : clique sur le micro et dis ce que tu veux faire. Le coach regarde '+(scr>1?'tes '+scr+' écrans':'ton écran')+' à ce moment-là et te dit ce qu\'il en pense, à voix haute.'}</p>
       <div class="row" style="margin:0 0 10px;align-items:center">${gemKey()?'<span class="up">Coach : Gemini (Google, gratuit)</span> <button class="link" id="gemEdit">Changer la clé</button>':ia}</div>
       ${!gemKey()||gemEditing?`<div class="card" style="background:var(--accbg);border:0;margin:0 0 12px"><b>Rends le coach bien plus fort, gratuitement</b><ol style="margin:6px 0 8px;padding-left:20px;font-size:14px"><li>Va sur <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> et connecte-toi avec ton compte Google.</li><li>Clique sur « Create API key » (aucune carte bancaire).</li><li>Copie la clé et colle-la ici.</li></ol><div class="row" style="margin:0"><input id="gemKey" type="password" autocomplete="off" placeholder="Colle ta clé Gemini ici" style="flex:1;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:16px"><button class="btn" id="gemSave">Enregistrer</button></div><p class="note" style="margin:6px 0 0">Offre gratuite de Google : quelques analyses par minute, largement assez pour tes sessions. En échange, Google peut utiliser ce que tu lui envoies pour améliorer ses modèles.</p></div>`:''}
       <div class="row" style="margin:0 0 12px">
@@ -1214,6 +1374,7 @@ function coachView(){
 }
 async function addScreen(){try{const st=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:1},audio:false});coachScreens.push(st);st.getVideoTracks()[0].addEventListener('ended',()=>{coachScreens=coachScreens.filter(x=>x!==st);if(tab==='coach')render()})}catch(e){}render()}
 function bindCoach(){
+  bindLive();
   const ge=$('gemEdit');if(ge)ge.onclick=()=>{gemEditing=true;render()};
   const gs=$('gemSave');if(gs)gs.onclick=()=>{const v=$('gemKey').value.trim();if(!v)return;put('settings','main',{...settings(),geminiKey:v});gemEditing=false;coachErr='';render()};
   document.querySelectorAll('#chat [data-chart]').forEach(cv=>{const [i,j]=cv.dataset.chart.split('_').map(Number),c=turns[i]?.charts?.[j];let u=null;for(let k=i;k>=0;k--)if(turns[k].imgs){u=turns[k];break}const im=c&&u&&u.imgs[(+c.image||j+1)-1];if(!im){cv.closest('figure').hidden=true;return}drawPlan(cv,im,c);cv.onclick=()=>{$('zoomImg').src=cv.toDataURL('image/jpeg',.9);$('zoom').classList.add('on')}});
@@ -1401,9 +1562,9 @@ const SPOKEN_KEY='trading-spoken';
 const spokenSet=()=>{try{const o=JSON.parse(localStorage.getItem(SPOKEN_KEY)||'{}');return o.d===today()?new Set(o.k||[]):new Set()}catch(e){return new Set()}};
 const markSpoken=k=>{const st=spokenSet();st.add(k);try{localStorage.setItem(SPOKEN_KEY,JSON.stringify({d:today(),k:[...st]}))}catch(e){}};
 const wasOn=()=>{try{return localStorage.getItem('trading-voice')==='1'}catch(e){return false}};
-function frVoice(){const vs=speechSynthesis.getVoices().filter(v=>/^fr/i.test(v.lang));return vs.find(v=>/google|denise|henri|audrey|thomas|amelie|natural/i.test(v.name))||vs[0]||null}
+function frVoice(){const vs=speechSynthesis.getVoices().filter(v=>/^fr/i.test(v.lang));return vs.find(v=>/natural|online|neural/i.test(v.name))||vs.find(v=>/google/i.test(v.name))||vs.find(v=>/denise|henri|audrey|thomas|amelie/i.test(v.name))||vs[0]||null}
 const sayNum=t=>String(t||'').replace(/(\d)\.(\d)/g,'$1,$2');
-function speak(text,lang){if(!TTS)return;const en=lang==='en';const u=new SpeechSynthesisUtterance(en?text:sayNum(text));u.lang=en?'en-US':'fr-FR';const v=en?speechSynthesis.getVoices().find(v=>/^en/i.test(v.lang)):frVoice();if(v)u.voice=v;u.rate=1.02;speechSynthesis.speak(u)}
+function speak(text,lang){if(live.ready&&liveSay(text,lang))return;if(!TTS)return;const en=lang==='en';const u=new SpeechSynthesisUtterance(en?text:sayNum(text));u.lang=en?'en-US':'fr-FR';const v=en?speechSynthesis.getVoices().find(v=>/^en/i.test(v.lang)):frVoice();if(v)u.voice=v;u.rate=1.02;speechSynthesis.speak(u)}
 /* ---------- Traduction anglais → français, faite par Chrome sur le PC (gratuit) ---------- */
 let trl=null,trlP=null,trlNo=false;const trCache=new Map();
 function getTranslator(){
