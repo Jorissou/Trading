@@ -322,7 +322,6 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
   <div id="voice"></div>
   <nav class="tabs" id="tabs" hidden>
     <button data-tab="desk" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Desk</button>
-    <button data-tab="check"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg>Check-list</button>
     <button data-tab="coach"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Coach</button>
     <button data-tab="journal"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>Journal</button>
   </nav>
@@ -394,7 +393,7 @@ function riskPlan(){
 const DEF_CHECKS=[['cal','J\'ai regardé les annonces du jour'],['plan','Mon plan est écrit : zones, entrée, stop, objectif'],['stop','Mon stop fait 10 points maximum'],['loss','Je connais ma perte max du jour'],['news','Pas d\'entrée dans les 5 min avant une grosse annonce']];
 
 let store={docs:{},pending:{}},session=null,busySync=false,syncT=null,syncErr='',brief=null;
-let tab=['desk','check','coach','journal'].includes(new URLSearchParams(location.search).get('vue'))?new URLSearchParams(location.search).get('vue'):'desk';
+let tab=['desk','coach','journal'].includes(new URLSearchParams(location.search).get('vue'))?new URLSearchParams(location.search).get('vue'):'desk';
 let shots=[],turns=[],coachBusy=false,coachErr='',tSide='long';
 
 /* ---------- stockage local + synchro (table trading_docs, à part des autres applis) ---------- */
@@ -519,8 +518,6 @@ function deskView(){
       <span>Marge avant ${money(st.floor)}</span><b class="${buf<300?'down':''}">${money(buf)}</b></div>
       <p class="note">Le solde bouge tout seul avec tes trades. S'il diffère de Tradovate (frais), corrige-le ici. La perte max se recalcule chaque jour : détail dans le Journal.</p>
     </div>
-    <h2>Avant de trader</h2>
-    <button class="card chklink" id="goCheck"><span><b>${nChk}/${CH.length}</b> règle${CH.length>1?'s':''} cochée${nChk>1?'s':''}</span><span class="${nChk===CH.length&&CH.length?'up':'mute'}">${nChk===CH.length&&CH.length?'Prêt à trader':'Ouvrir la check-list'} →</span></button>
   </div></div>`;
 }
 /* ---------- vue Check-list ---------- */
@@ -1017,7 +1014,6 @@ function bindDesk(){
   if(ro)ro.disconnect();const b=$('band');if(b){ro=new ResizeObserver(drawBand);ro.observe(b)}
   const st=settings();
   $('sEq').onchange=e=>{const v=dec(e.target.value);if(!isNaN(v))setBalance(v);render()};
-  $('goCheck').onclick=()=>goTab('check');
   $('nLvl').onchange=e=>{try{localStorage.setItem('trading-news-level',e.target.value)}catch(x){}};
 }
 
@@ -1761,8 +1757,8 @@ function render(){
   document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===tab?'page':'false'));
   if(!logged){$('view').innerHTML='';return}
   if(!newsAt&&!newsBusy)setTimeout(pollNews,800);
-  $('view').innerHTML=tab==='coach'?coachView():tab==='journal'?journalView():tab==='check'?checkView():deskView();
-  if(tab==='desk')bindDesk();else if(tab==='check')bindCheck();else if(tab==='coach')bindCoach();else bindJournal();
+  $('view').innerHTML=tab==='coach'?coachView():tab==='journal'?journalView():deskView();
+  if(tab==='desk')bindDesk();else if(tab==='coach')bindCoach();else bindJournal();
 }
 function goTab(t){tab=t;try{history.replaceState(null,'','?vue='+tab)}catch(x){}render();scrollTo({top:0})}
 $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;goTab(b.dataset.tab)};
