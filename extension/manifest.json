@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Pont Tradovate → Trading",
+  "version": "1.0.0",
+  "description": "Envoie tes exécutions, ta position et tes ordres de Tradovate (site web) vers ton appli Trading, en direct. Lecture seule : aucun ordre ne peut partir de l'extension.",
+  "icons": {"48": "icon48.png", "128": "icon128.png"},
+  "background": {"service_worker": "bg.js"},
+  "permissions": ["storage"],
+  "content_scripts": [
+    {"matches": ["https://*.tradovate.com/*"], "js": ["hook.js"], "world": "MAIN", "run_at": "document_start", "all_frames": true},
+    {"matches": ["https://*.tradovate.com/*"], "js": ["relay.js"], "run_at": "document_start", "all_frames": true},
+    {"matches": ["https://jorissou.github.io/Trading/*", "http://localhost/*", "http://127.0.0.1/*"], "js": ["app.js"], "run_at": "document_start"}
+  ]
+}

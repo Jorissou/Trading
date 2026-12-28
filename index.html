@@ -563,8 +563,8 @@ const hm=t=>{const d=new Date(t);return pad(d.getHours())+':'+pad(d.getMinutes()
 function sessHtml(){
   const len=+(settings().sessionMin||120);
   if(capSess.stream){const left=Math.max(0,Math.round((capSess.end-Date.now())/60000));
-    return `<p><span class="recdot"></span><b>Session en cours</b> · fin à ${hm(capSess.end)}</p><div class="big2" id="sessLeft">reste ${until(left)}</div><p class="note" style="margin-top:2px">À la fin, l'appli prend une capture de ton écran et l'enregistre dans le Journal.</p><div class="row"><button class="btn soft" id="capNow">Capture maintenant</button><button class="btn" id="sessEnd">Terminer la session</button></div>${trackHtml()}<p class="msg ok" id="capMsg">${esc(capMsg)}</p>`}
-  if(CAN_CAP)return `<p>Lance ta session : à la fin, l'appli fait une <b>capture de ton écran Tradovate</b> et l'enregistre toute seule.</p><div class="row"><select id="sessLen" aria-label="Durée de la session">${[60,90,120,150,180].map(m=>`<option value="${m}" ${m===len?'selected':''}>${until(m)}</option>`).join('')}</select><button class="btn" id="sessGo">Démarrer ma session</button></div><p class="note">Ton navigateur te demandera quelle fenêtre partager : choisis Tradovate. Tu peux aussi coller une capture ici avec <b>Ctrl + V</b>.</p><p class="msg ok" id="capMsg">${esc(capMsg)}</p>`;
+    return `<p><span class="recdot"></span><b>Session en cours</b> · fin à ${hm(capSess.end)}</p><div class="big2" id="sessLeft">reste ${until(left)}</div><p class="note" style="margin-top:2px">À la fin, l'appli prend une capture de ton écran et l'enregistre dans le Journal.</p><div class="row"><button class="btn soft" id="capNow">Capture maintenant</button><button class="btn" id="sessEnd">Terminer la session</button></div>${tvLive()?tvHtml():trackHtml()+tvHtml(true)}<p class="msg ok" id="capMsg">${esc(capMsg)}</p>`}
+  if(CAN_CAP)return tvHtml(true)+`<p>Lance ta session : à la fin, l'appli fait une <b>capture de ton écran Tradovate</b> et l'enregistre toute seule.</p><div class="row"><select id="sessLen" aria-label="Durée de la session">${[60,90,120,150,180].map(m=>`<option value="${m}" ${m===len?'selected':''}>${until(m)}</option>`).join('')}</select><button class="btn" id="sessGo">Démarrer ma session</button></div><p class="note">Ton navigateur te demandera quelle fenêtre partager : choisis Tradovate. Tu peux aussi coller une capture ici avec <b>Ctrl + V</b>.</p><p class="msg ok" id="capMsg">${esc(capMsg)}</p>`;
   return `<p>Sur téléphone, prends une capture d'écran normale de Tradovate, puis ajoute-la ici. Sur ton PC, la capture se fait toute seule à la fin de ta session.</p><div class="row"><label class="btn soft" for="capFile" style="display:inline-flex;align-items:center">Ajouter une capture</label><input type="file" id="capFile" accept="image/*" hidden>${pasteBtn('pasteS','Coller')}</div><p class="msg ok" id="capMsg">${esc(capMsg)}</p>`;
 }
 /* ---------- suivi des trades en direct : l'appli surveille la case Position sur l'écran partagé ---------- */
@@ -750,7 +750,7 @@ async function scanOrders(f,ref){
 function trMode(){try{return localStorage.getItem('trading-track-mode')||'auto'}catch(e){return 'auto'}}
 try{if(localStorage.getItem('trading-debug'))window.__dbg={frame,ocrText,trk:()=>trk,parsePos,parsePrices,readBox,autoSetup,scanOrders}}catch(e){}
 async function trackTick(){
-  if(!trk.on||trk.busy||!capSess.stream||Date.now()<(trk.errUntil||0))return;
+  if(!trk.on||trk.busy||!capSess.stream||Date.now()<(trk.errUntil||0)||tvLive())return;
   if(!trk.rect&&trMode()!=='auto')return;
   const f=await frame();if(!f)return;
   if(!trk.rect){await trackRead(f);return}
@@ -810,11 +810,11 @@ async function trackRead(f){
 const saveOpen=()=>{try{trk.lots.length?localStorage.setItem(TR_OPEN,JSON.stringify(trk.lots)):localStorage.removeItem(TR_OPEN)}catch(e){}};
 const lotsQty=()=>trk.lots.reduce((a,l)=>a+l.qty,0);
 const lotsSigned=()=>trk.lots.reduce((a,l)=>a+(l.side==='long'?1:-1)*l.qty,0);
-function closeLots(n,exit){
-  let pnlSum=0,closed=0;
+function closeLots(n,exit,opt){
+  opt=opt||{};let pnlSum=0,closed=0;
   while(n>0&&trk.lots.length){const l=trk.lots[0],q=Math.min(n,l.qty),sg=l.side==='short'?-1:1,ex=exit!=null?exit:l.entry;
     const pnl=(l.entry!=null&&exit!=null)?Math.round((ex-l.entry)*sg*q*settings().pt*100)/100:null,d=new Date(l.t);
-    put('trades','live_'+l.t+'_'+Date.now()+'_'+closed,{side:l.side,entry:l.entry,exit:ex,stop:l.stop??null,qty:q,pnl:pnl==null?undefined:pnl,date:ymd(d),time:pad(d.getHours())+':'+pad(d.getMinutes()),ts:Date.now()+closed,note:'Détecté en direct'+(l.target!=null?' · objectif '+l.target:''),src:'live'});
+    put('trades',opt.id?opt.id+'_'+closed:'live_'+l.t+'_'+Date.now()+'_'+closed,{side:l.side,entry:l.entry,exit:ex,stop:l.stop??null,qty:q,pnl:pnl==null?undefined:pnl,date:ymd(d),time:pad(d.getHours())+':'+pad(d.getMinutes()),ts:Date.now()+closed,note:(opt.note||'Détecté en direct')+(l.target!=null?' · objectif '+l.target:''),src:'live'});
     if(pnl!=null)pnlSum+=pnl;closed+=q;l.qty-=q;n-=q;if(l.qty<=0)trk.lots.shift()}
   trk.group.pnl+=pnlSum;
   return {closed,pnl:pnlSum};
@@ -853,6 +853,58 @@ function applyPos(p,last,eq,stop,target,avg){
   }
   saveOpen();
   if(said.length)speak(said.join('. ')+'.');
+}
+/* ---------- pont Tradovate : l'extension Chrome lit les exécutions directement dans Tradovate (prix exacts, gratuit) ---------- */
+const TV_SEEN='trading-tv-fills';
+var TVB={ext:document.documentElement.dataset.tvPont||null,state:null,at:0,synced:false,mis:0,lastFill:0,help:false,seen:new Set((()=>{try{return JSON.parse(localStorage.getItem(TV_SEEN)||'[]')}catch(e){return []}})()),sig:''};
+function tvLive(){return !!(TVB.state&&TVB.state.ready&&Date.now()-TVB.at<8000)}
+function tvRefresh(force){const s=TVB.state||{},sig=[tvLive(),s.pos,s.avg,s.stop,s.target,s.account,lotsSigned(),Math.round((s.balance||0))].join('|');if(!force&&sig===TVB.sig)return;TVB.sig=sig;if(tab==='desk'&&$('sessCard')&&!document.activeElement?.matches('input,textarea,select'))render()}
+function tvFill(f){
+  if(!f||f.id==null||TVB.seen.has(String(f.id)))return;
+  TVB.seen.add(String(f.id));try{localStorage.setItem(TV_SEEN,JSON.stringify([...TVB.seen].slice(-300)))}catch(e){}
+  if(!(f.qty>0)||!(f.price>0)||(f.ts&&Date.now()-f.ts>12*3600e3))return;
+  TVB.lastFill=Date.now();trk.first=false;
+  const sg=f.action==='Buy'?1:-1,said=[];let q=f.qty;const cur=lotsSigned();
+  if(cur!==0&&Math.sign(cur)!==sg){const n=Math.min(q,Math.abs(cur)),r=closeLots(n,f.price,{id:'tvx_'+f.id,note:'Tradovate (exact)'});said.push((r.closed>1?r.closed+' contrats fermés':'Contrat fermé')+' à '+String(f.price).replace('.',' virgule ')+' : '+dollars(r.pnl));q-=n}
+  if(q>0){if(!trk.group.open)trk.group={open:true,pnl:0,flatEq:null};const same=cur!==0&&Math.sign(cur)===sg;trk.lots.push({side:sg>0?'long':'short',qty:q,entry:f.price,t:f.ts||Date.now(),stop:same?trk.stop??null:null,target:same?trk.target??null:null});if(!same){trk.stop=trk.target=null}said.push((q>1?q+' contrats':'Un contrat')+(trk.lots.length>1?' de plus':'')+' en '+(sg>0?'achat':'vente')+' à '+String(f.price).replace('.',' virgule '))}
+  if(lotsSigned()===0&&trk.group.open){said.push('Position fermée. Bilan : '+dollars(trk.group.pnl));trk.group={open:false,pnl:0,flatEq:null}}
+  trk.pos=lotsSigned();trk.lastRead={at:Date.now(),pos:trk.pos};saveOpen();
+  if(said.length)speak(said.join('. ')+'.');
+  tvRefresh(true);
+}
+function tvState(s){
+  if(!s)return;const was=tvLive();TVB.state=s;TVB.at=Date.now();
+  if(!s.ready){tvRefresh();return}
+  if(s.px!=null)trk.px=s.px;
+  const p=s.pos||0;
+  if(p!==0){trk.stop=s.stop;trk.target=s.target;let ch=false;trk.lots.forEach(l=>{if(l.stop==null&&s.stop!=null){l.stop=s.stop;ch=true}if(l.target==null&&s.target!=null){l.target=s.target;ch=true}});if(ch)saveOpen()}else{trk.stop=trk.target=null}
+  if(!TVB.synced||!was){TVB.synced=true;trk.first=true;applyPos(p,s.px??s.avg,null,s.stop,s.target,s.avg);TVB.mis=0}
+  else if(p!==lotsSigned()){
+    // la position Tradovate ne colle pas aux exécutions reçues : on attend un peu (exécution en route), puis on se cale sur Tradovate
+    if(!TVB.mis)TVB.mis=Date.now();
+    else if(Date.now()-TVB.mis>2500&&Date.now()-TVB.lastFill>2500){TVB.mis=0;applyPos(p,s.px??s.avg,null,s.stop,s.target,s.avg)}
+  }else TVB.mis=0;
+  trk.pos=lotsSigned();trk.lastRead={at:Date.now(),pos:p};
+  tvRefresh();
+}
+window.addEventListener('message',e=>{if(e.source!==window||!e.data||e.data.__tvPontApp!==1)return;if(!TVB.ext)TVB.ext=document.documentElement.dataset.tvPont||'1';if(e.data.type==='fill')tvFill(e.data.data);else if(e.data.type==='state')tvState(e.data.data)});
+window.postMessage({__tvPontReady:1},location.origin);
+setInterval(()=>{if(TVB.state)tvRefresh()},3000);
+function tvHtml(small){
+  if(!CAN_CAP)return '';
+  if(tvLive()){const s=TVB.state,q=lotsQty(),ents=trk.lots.filter(l=>l.entry!=null),avg=ents.length?ents.reduce((a,l)=>a+l.entry*l.qty,0)/ents.reduce((a,l)=>a+l.qty,0):null;
+    const st=s.pos===0?'aucune position':(s.pos>0?'achat ':'vente ')+Math.abs(s.pos)+' contrat'+(Math.abs(s.pos)>1?'s':'')+(s.avg!=null?(q>1?' · prix moyen ':' à ')+(+s.avg).toFixed(2):avg!=null?' à '+avg.toFixed(2):'')+(s.stop!=null?' · stop '+s.stop:'')+(s.target!=null?' · objectif '+s.target:'')+(trk.group.open&&trk.group.pnl?' · déjà encaissé '+money(trk.group.pnl):'');
+    const det=[s.account?'compte '+s.account:'',s.contract||'',s.px!=null?'prix '+s.px:'',s.balance!=null?'solde Tradovate '+money(s.balance):''].filter(Boolean).join(' · ');
+    return `<div class="track"><span><span class="recdot" style="background:var(--grn)"></span>Tradovate en direct : <b>${esc(st)}</b><br><span class="mute" style="font-size:12px">Lu directement dans Tradovate, prix exacts${det?' · '+esc(det):''}</span></span></div>`}
+  if(TVB.ext)return `<div class="track"><span><b>Extension Tradovate installée.</b> Ouvre <a href="https://trader.tradovate.com" target="_blank" rel="noopener">trader.tradovate.com</a> dans Chrome et connecte-toi : tes trades seront notés tout seuls, au prix exact.${TVB.state&&!TVB.state.ready?'<br><span class="mute" style="font-size:12px">Tradovate est ouvert, j\'attends tes données (connecte-toi ou recharge la page Tradovate).</span>':''}</span></div>`;
+  if(small&&!TVB.help)return `<div class="track"><span><b>Suivi exact, sans lire l'écran</b> : une petite extension Chrome lit tes trades directement dans Tradovate. Gratuit.</span><button class="btn soft" id="tvHelp">Installer</button></div>`;
+  return `<div class="track" style="display:block"><b>Installer l'extension (2 minutes, une seule fois)</b><ol style="margin:6px 0 0 18px;padding:0;line-height:1.6">
+<li><a href="pont-tradovate.zip" download>Télécharge l'extension</a>, puis fais un clic droit sur le fichier › « Extraire tout ».</li>
+<li>Dans Chrome, ouvre la page <b>chrome://extensions</b> (copie-la dans la barre d'adresse).</li>
+<li>Active <b>Mode développeur</b> en haut à droite.</li>
+<li>Clique sur <b>Charger l'extension non empaquetée</b> et choisis le dossier <b>pont-tradovate</b>.</li>
+<li>Recharge cette page, puis trade sur <a href="https://trader.tradovate.com" target="_blank" rel="noopener">trader.tradovate.com</a> dans Chrome (même compte, même écran que l'appli Tradovate).</li></ol>
+<p class="mute" style="font-size:12px;margin:6px 0 0">L'extension ne fait que lire : elle ne peut passer aucun ordre et n'envoie rien ailleurs que dans cette appli.</p></div>`;
 }
 function trackStart(){
   if(!capSess.stream)return;if(trMode()==='auto'){trk.auto=null;trk.rect=null}else if(!trk.rect)return;trk.on=true;trk.first=true;trk.lastRead=null;trk.sig=null;trk.pos=null;trk.last=0;trk.fails=0;ocrWorker().catch(e=>{trk.msg=niceErr(e.message)});
@@ -917,6 +969,7 @@ function bindSess(){
   const n=$('capNow');if(n)n.onclick=async()=>{try{await grab('Capture enregistrée')}catch(e){capMsg=niceErr(e.message)}render()};
   const e=$('sessEnd');if(e)e.onclick=()=>endSess(false);
   const ts=$('trSet');if(ts)ts.onclick=calibrate;
+  const th=$('tvHelp');if(th)th.onclick=()=>{TVB.help=true;render()};
   const ta=$('trAuto');if(ta)ta.onclick=()=>{try{localStorage.setItem('trading-track-mode','auto')}catch(e){}trk.auto=null;trk.rect=null;trk.sig=null;trk.fails=0;if(capSess.stream)trackStart();render()};
   const ps=$('pasteS');if(ps)ps.onclick=pasteClipboard;
   const f=$('capFile');if(f)f.onchange=async ev=>{const file=ev.target.files[0];if(!file)return;capMsg='Envoi…';render();
