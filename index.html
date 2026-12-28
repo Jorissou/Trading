@@ -308,6 +308,7 @@ h2 small{font:500 13px Inter,sans-serif;color:var(--mute);letter-spacing:0}
 .live.on{background:var(--card);border:2px solid var(--acc)}
 .lvl{height:5px;border-radius:3px;background:color-mix(in srgb,var(--ink) 10%,transparent);margin:10px 0;overflow:hidden}.lvl i{display:block;height:100%;width:0;background:var(--grn);transition:width .1s}
 .livelog{max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.voice select{font:inherit;font-size:13px;padding:6px 8px;border-radius:8px;border:1px solid color-mix(in srgb,currentColor 30%,transparent);background:transparent;color:inherit;max-width:190px}.voice select option{color:#111}
 </style>
 </head>
 <body>
@@ -1050,12 +1051,14 @@ const autoRead=()=>{try{return localStorage.getItem('trading-autoread')!=='0'}ca
 let sayingIdx=-1;
 const SPK='<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
 function readTurn(i){
-  if(!TTS)return;
-  if(sayingIdx===i){speechSynthesis.cancel();sayingIdx=-1;render();return}
-  speechSynthesis.cancel();const t=turns[i];if(!t)return;
+  if(sayingIdx===i){hush();sayingIdx=-1;render();return}
+  hush();const t=turns[i];if(!t)return;
   const txt=t.content.replace(/\*\*|#+\s*/g,'').replace(/\bpts\b/g,'points').replace(/→/g,' vers ').replace(/[•·]/g,',').replace(/\n+/g,'. ').replace(/\.\s*\./g,'.');
-  const parts=txt.match(/[^.!?]+[.!?]*/g)||[txt];sayingIdx=i;render();
-  parts.forEach((p,k)=>{const u=new SpeechSynthesisUtterance(sayNum(p.trim()));u.lang='fr-FR';const v=frVoice();if(v)u.voice=v;u.rate=1.04;if(k===parts.length-1)u.onend=()=>{if(sayingIdx===i){sayingIdx=-1;if(tab==='coach')render()}};speechSynthesis.speak(u)});
+  const sent=txt.match(/[^.!?]+[.!?]*/g)||[txt],parts=[];let cur='';
+  // morceaux de 2 ou 3 phrases : la voix démarre vite, puis enchaîne sans trou
+  for(const x of sent){if(cur&&(cur.length+x.length>(parts.length?320:160))){parts.push(cur);cur=''}cur+=x}if(cur.trim())parts.push(cur);
+  sayingIdx=i;render();
+  parts.forEach((p,k)=>vxSay(p,'fr',k===parts.length-1?()=>{if(sayingIdx===i){sayingIdx=-1;if(tab==='coach')render()}}:null));
 }
 const KIND={resistance:'#ff4d63',stop:'#ff4d63',support:'#22c55e',objectif:'#22c55e',entree:'#3b82f6'};
 function drawPlan(cv,b64,c){
@@ -1295,7 +1298,7 @@ async function liveConnect(){
 async function liveStart(){
   if(!gemKey()){coachErr='Ajoute d\'abord ta clé Gemini (gratuite) ci-dessous.';render();return}
   live={...live,on:true,ready:false,err:'',log:[],role:null,frames:0,tries:0,mi:0,hi:true,handle:null,greeted:false,muted:false,renew:false,state:'Ouverture du micro…'};
-  if(TTS)speechSynthesis.cancel();render();
+  hush();render();
   try{
     live.outCtx=new AudioContext({sampleRate:24000});
     live.mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
@@ -1331,7 +1334,7 @@ function liveCoachHtml(){
 }
 function bindLive(){
   const g=$('liveGo');if(g)g.onclick=liveStart;
-  const v=$('liveVoice');if(v)v.onchange=()=>{try{localStorage.setItem('trading-live-voice',v.value)}catch(e){}};
+  const v=$('liveVoice');if(v)v.onchange=()=>{try{localStorage.setItem('trading-live-voice',v.value)}catch(e){}hush();vxSay('Voilà ma voix. C\'est elle que tu entendras partout dans l\'appli.');renderVoice()};
   const e=$('liveEnd');if(e)e.onclick=liveStop;
   const m=$('liveMute');if(m)m.onclick=()=>{live.muted=!live.muted;live.state=live.muted?'Micro coupé':'À l\'écoute';render()};
   livePaint();
@@ -1385,8 +1388,8 @@ function bindCoach(){
   $('strat').oninput=e=>{clearTimeout(stratT);$('stratNote').textContent='…';const v=e.target.value;stratT=setTimeout(()=>{put('settings','main',{...settings(),strategy:v});const n=$('stratNote');if(n)n.textContent='Enregistrée.'},800)};
   const go=()=>{if(rec)rec.stop();getTranslator();askCoach($('plan').value.trim(),true)};
   $('askBtn').onclick=go;
-  const mp=$('micPlan');if(mp)mp.onclick=()=>{getTranslator();if(TTS)speechSynthesis.cancel();if(!rec)$('plan').value='';dictate(mp,$('plan'),v=>{put('drafts','plan',{text:v});if(v.trim())askCoach(v.trim(),true)})};
-  const nb=$('newBtn');if(nb)nb.onclick=()=>{if(TTS)speechSynthesis.cancel();sayingIdx=-1;turns=[];shots=[];coachErr='';nano.sess=null;render()};
+  const mp=$('micPlan');if(mp)mp.onclick=()=>{getTranslator();hush();if(!rec)$('plan').value='';dictate(mp,$('plan'),v=>{put('drafts','plan',{text:v});if(v.trim())askCoach(v.trim(),true)})};
+  const nb=$('newBtn');if(nb)nb.onclick=()=>{hush();sayingIdx=-1;turns=[];shots=[];coachErr='';nano.sess=null;render()};
   const th=$('thumbs');if(th)th.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{shots.splice(+b.dataset.rm,1);render()});
   document.querySelectorAll('[data-say]').forEach(b=>b.onclick=()=>readTurn(+b.dataset.say));
   const ar=$('autoRead');if(ar)ar.onchange=()=>{try{localStorage.setItem('trading-autoread',ar.checked?'1':'0')}catch(e){}};
@@ -1564,7 +1567,59 @@ const markSpoken=k=>{const st=spokenSet();st.add(k);try{localStorage.setItem(SPO
 const wasOn=()=>{try{return localStorage.getItem('trading-voice')==='1'}catch(e){return false}};
 function frVoice(){const vs=speechSynthesis.getVoices().filter(v=>/^fr/i.test(v.lang));return vs.find(v=>/natural|online|neural/i.test(v.name))||vs.find(v=>/google/i.test(v.name))||vs.find(v=>/denise|henri|audrey|thomas|amelie/i.test(v.name))||vs[0]||null}
 const sayNum=t=>String(t||'').replace(/(\d)\.(\d)/g,'$1,$2');
-function speak(text,lang){if(live.ready&&liveSay(text,lang))return;if(!TTS)return;const en=lang==='en';const u=new SpeechSynthesisUtterance(en?text:sayNum(text));u.lang=en?'en-US':'fr-FR';const v=en?speechSynthesis.getVoices().find(v=>/^en/i.test(v.lang)):frVoice();if(v)u.voice=v;u.rate=1.02;speechSynthesis.speak(u)}
+/* ---------- Une seule voix pour toute l'appli : voix naturelle de Google (Gemini, offre gratuite), la même que le coach en direct ---------- */
+const TTS_MODELS=['gemini-3.1-flash-tts-preview','gemini-2.5-flash-preview-tts'];
+const VX={q:[],busy:false,ctx:null,src:null,gen:0,cache:new Map(),offUntil:0,mi:0,note:''};
+function vxNatural(){return !!gemKey()&&Date.now()>=VX.offUntil}
+async function vxFetch(text,lang){
+  const key=liveVoice()+'|'+lang+'|'+text;if(VX.cache.has(key))return VX.cache.get(key);
+  const p=(async()=>{
+    for(let k=VX.mi;k<TTS_MODELS.length;k++){
+      const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+TTS_MODELS[k]+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':gemKey()},
+        body:JSON.stringify({contents:[{parts:[{text:(lang==='en'?'Read naturally, in English: ':'Say in French, in a natural, calm and confident voice, like a trading coach talking to his trader: ')+text}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:liveVoice()}}}}})});
+      if(r.status===404||r.status===400&&k<TTS_MODELS.length-1){VX.mi=k+1;continue}
+      if(r.status===429){VX.offUntil=Date.now()+10*60e3;VX.note='Limite gratuite de la voix naturelle atteinte : voix de secours pendant 10 minutes.';throw new Error('limit')}
+      if(!r.ok)throw new Error('tts '+r.status);
+      const j=await r.json(),part=(j.candidates?.[0]?.content?.parts||[]).find(x=>x.inlineData);if(!part)throw new Error('vide');
+      return {b64:part.inlineData.data,rate:+((part.inlineData.mimeType||'').match(/rate=(\d+)/)||[])[1]||24000};
+    }
+    throw new Error('aucun modèle');
+  })();
+  VX.cache.set(key,p);p.catch(()=>VX.cache.delete(key));
+  if(VX.cache.size>60)VX.cache.delete(VX.cache.keys().next().value);
+  return p;
+}
+function vxRobot(text,lang,done){
+  if(!TTS){done();return}
+  const en=lang==='en',u=new SpeechSynthesisUtterance(en?text:sayNum(text));u.lang=en?'en-US':'fr-FR';const v=en?speechSynthesis.getVoices().find(v=>/^en/i.test(v.lang)):frVoice();if(v)u.voice=v;u.rate=1.03;
+  u.onend=u.onerror=()=>done();speechSynthesis.speak(u);
+}
+async function vxPlay(a){
+  if(!VX.ctx)VX.ctx=new AudioContext();
+  if(VX.ctx.state!=='running'){try{await Promise.race([VX.ctx.resume(),new Promise(r=>setTimeout(r,500))])}catch(e){}}
+  if(VX.ctx.state!=='running')throw new Error('audio bloqué');
+  const bin=atob(a.b64),n=bin.length>>1,buf=VX.ctx.createBuffer(1,n,a.rate),ch=buf.getChannelData(0);
+  for(let i=0;i<n;i++){let v=bin.charCodeAt(2*i)|(bin.charCodeAt(2*i+1)<<8);if(v>=32768)v-=65536;ch[i]=v/32768}
+  return new Promise(res=>{const s=VX.ctx.createBufferSource();s.buffer=buf;s.connect(VX.ctx.destination);s.onended=()=>{if(VX.src===s)VX.src=null;res()};VX.src=s;s.start()});
+}
+async function vxRun(){
+  if(VX.busy)return;VX.busy=true;const gen=VX.gen;
+  while(VX.q.length&&gen===VX.gen){
+    const it=VX.q.shift();
+    // on prépare déjà la phrase suivante pendant que celle-ci est dite
+    if(VX.q[0]&&vxNatural())vxFetch(VX.q[0].text,VX.q[0].lang).catch(()=>{});
+    let ok=false;
+    if(vxNatural()){try{const a=await vxFetch(it.text,it.lang);if(gen!==VX.gen)break;await vxPlay(a);ok=true}catch(e){}}
+    if(!ok&&gen===VX.gen)await new Promise(r=>vxRobot(it.text,it.lang,r));
+    if(gen===VX.gen&&it.done)it.done();
+  }
+  if(gen===VX.gen)VX.busy=false;
+}
+function vxSay(text,lang,done){text=String(text||'').trim();if(!text){done&&done();return}VX.q.push({text,lang,done});vxRun()}
+// le son ne peut démarrer qu'après un clic : on l'autorise dès le premier clic dans l'appli
+document.addEventListener('pointerdown',()=>{try{if(!VX.ctx)VX.ctx=new AudioContext();if(VX.ctx.state!=='running')VX.ctx.resume()}catch(e){}},{passive:true});
+function hush(){VX.gen++;VX.q=[];VX.busy=false;if(VX.src){try{VX.src.stop()}catch(e){}VX.src=null}if(TTS)speechSynthesis.cancel()}
+function speak(text,lang){if(live.ready&&liveSay(text,lang))return;vxSay(text,lang)}
 /* ---------- Traduction anglais → français, faite par Chrome sur le PC (gratuit) ---------- */
 let trl=null,trlP=null,trlNo=false;const trCache=new Map();
 function getTranslator(){
@@ -1602,11 +1657,11 @@ function setVoice(on){
   if(on)getTranslator();
   voiceOn=on;try{localStorage.setItem('trading-voice',on?'1':'0')}catch(e){}
   clearInterval(voiceT);
-  if(on){speechSynthesis.cancel();const nx=nextBig();speak('Voix de session activée.'+(nx&&nx.date===today()?' Prochaine grosse annonce à '+nx.time.replace(':',' heures ')+' : '+nx.title+'.':' Pas de grosse annonce prévue pour le reste de la journée.'));
+  if(on){hush();const nx=nextBig();speak('Voix de session activée.'+(nx&&nx.date===today()?' Prochaine grosse annonce à '+nx.time.replace(':',' heures ')+' : '+nx.title+'.':' Pas de grosse annonce prévue pour le reste de la journée.'));
     // les annonces passées avant l'activation ne sont pas relues
     const d=today(),n=nowMin();evs().filter(e=>e.date===d&&mins(e.time)!=null&&mins(e.time)<n-2).forEach(e=>{const k=e.time+'_'+(e.short||e.title);[15,5,1,0].forEach(m=>markSpoken(k+'_'+m));if(mins(e.time)<n-30)markSpoken(k+'_pub')});
     keepAwake();voiceT=setInterval(refreshBrief,20000);refreshBrief();newsIntro=true;setTimeout(pollNews,1500)}
-  else{speechSynthesis.cancel();if(wake){wake.release().catch(()=>{});wake=null}}
+  else{hush();if(wake){wake.release().catch(()=>{});wake=null}}
   renderVoice();
 }
 /* ---------- Infos en direct : titres filtrés et traduits par l'IA, lus à voix haute ---------- */
@@ -1686,9 +1741,12 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now(
 function renderVoice(){
   const el=$('voice');if(!session||!TTS){el.innerHTML='';return}
   const ico='<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
-  el.innerHTML=voiceOn?`<div class="voice on">${ico}<p><b>Voix de session activée</b> · garde l'appli ouverte</p><button id="vOff">Couper</button></div>`
-    :`<div class="voice">${ico}<p>${wasOn()?'<b>Relance la voix</b> pour cette session':'<b>Voix de session</b> : annonces, chiffres publiés et infos importantes en direct'}</p><button class="go" id="vOn">Activer</button></div>`;
+  const pick=gemKey()?`<select id="vVoice" aria-label="Voix de l'appli" title="La même voix pour toute l'appli et le coach">${LIVE_VOICES.map(([v,l])=>`<option value="${v}" ${v===liveVoice()?'selected':''}>Voix ${l}</option>`).join('')}</select>`:'';
+  const note=VX.note&&Date.now()<VX.offUntil?' · '+esc(VX.note):'';
+  el.innerHTML=voiceOn?`<div class="voice on">${ico}<p><b>Voix de session activée</b> · garde l'appli ouverte${note}</p>${pick}<button id="vOff">Couper</button></div>`
+    :`<div class="voice">${ico}<p>${wasOn()?'<b>Relance la voix</b> pour cette session':'<b>Voix de session</b> : annonces, chiffres publiés et infos importantes en direct'}</p>${pick}<button class="go" id="vOn">Activer</button></div>`;
   const a=$('vOn'),b=$('vOff');if(a)a.onclick=()=>setVoice(true);if(b)b.onclick=()=>setVoice(false);
+  const vv=$('vVoice');if(vv)vv.onchange=()=>{try{localStorage.setItem('trading-live-voice',vv.value)}catch(e){}hush();vxSay('Voilà ma voix. C\'est elle que tu entendras partout dans l\'appli.');const lv=$('liveVoice');if(lv)lv.value=vv.value};
 }
 if(TTS){speechSynthesis.getVoices();speechSynthesis.onvoiceschanged=()=>{}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&voiceOn)keepAwake()});
