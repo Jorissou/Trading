@@ -1052,7 +1052,7 @@ function readTurn(i){
   const txt=t.content.replace(/\*\*|#+\s*/g,'').replace(/\bpts\b/g,'points').replace(/→/g,' vers ').replace(/[•·]/g,',').replace(/\n+/g,'. ').replace(/\.\s*\./g,'.');
   const sent=txt.match(/[^.!?]+[.!?]*/g)||[txt],parts=[];let cur='';
   // morceaux de 2 ou 3 phrases : la voix démarre vite, puis enchaîne sans trou
-  for(const x of sent){if(cur&&(cur.length+x.length>(parts.length?320:160))){parts.push(cur);cur=''}cur+=x}if(cur.trim())parts.push(cur);
+  for(const x of sent){if(cur&&!parts.length&&cur.length+x.length>180){parts.push(cur);cur=''}cur+=x}if(cur.trim())parts.push(cur);
   sayingIdx=i;render();
   parts.forEach((p,k)=>vxSay(p,'fr',k===parts.length-1?()=>{if(sayingIdx===i){sayingIdx=-1;if(tab==='coach')render()}}:null));
 }
@@ -1356,6 +1356,7 @@ function coachView(){
         <button class="btn ${SR?'ghost':''}" id="askBtn" ${coachBusy?'disabled':''}>Analyser maintenant</button>
         ${turns.length?'<button class="btn ghost" id="newBtn">Effacer</button>':''}
       </div>
+      ${VX.note&&Date.now()-VX.noteAt<10*60e3?`<p class="note" style="margin:8px 0 0">${esc(VX.note)}</p>`:''}
       ${TTS?`<label class="autoread" style="margin:10px 0 0"><input type="checkbox" id="autoRead" ${autoRead()?'checked':''}> Lire la réponse à voix haute</label>`:''}
       ${shots.length?`<div class="thumbs" id="thumbs">${shots.map((s,i)=>`<div><img src="data:image/jpeg;base64,${s.data}" alt="Capture ${i+1}"><button data-rm="${i}" aria-label="Retirer">×</button></div>`).join('')}</div>`:'<p class="note" style="margin:8px 0 0">Tu peux aussi coller une capture (Ctrl + V), par exemple ton graphique 30 min ou 4 h.</p>'}
     </div>
@@ -1565,21 +1566,29 @@ function frVoice(){const vs=speechSynthesis.getVoices().filter(v=>/^fr/i.test(v.
 const sayNum=t=>String(t||'').replace(/(\d)\.(\d)/g,'$1,$2');
 /* ---------- Une seule voix pour toute l'appli : voix naturelle de Google (Gemini, offre gratuite), la même que le coach en direct ---------- */
 const TTS_MODELS=['gemini-3.1-flash-tts-preview','gemini-2.5-flash-preview-tts'];
-const VX={q:[],busy:false,ctx:null,src:null,gen:0,cache:new Map(),offUntil:0,mi:0,note:''};
-function vxNatural(){return !!gemKey()&&Date.now()>=VX.offUntil}
+const VX={q:[],busy:false,ctx:null,src:null,gen:0,cache:new Map(),off:{},note:'',noteAt:0};
+// chaque modèle de voix a sa propre limite gratuite : si l'un est saturé, on passe à l'autre
+function vxNatural(){return !!gemKey()&&TTS_MODELS.some(m=>Date.now()>=(VX.off[m]||0))}
 async function vxFetch(text,lang){
   const key=liveVoice()+'|'+lang+'|'+text;if(VX.cache.has(key))return VX.cache.get(key);
   const p=(async()=>{
-    for(let k=VX.mi;k<TTS_MODELS.length;k++){
-      const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+TTS_MODELS[k]+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':gemKey()},
-        body:JSON.stringify({contents:[{parts:[{text:(lang==='en'?'Read naturally, in English: ':'Say in French, in a natural, calm and confident voice, like a trading coach talking to his trader: ')+text}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:liveVoice()}}}}})});
-      if(r.status===404||r.status===400&&k<TTS_MODELS.length-1){VX.mi=k+1;continue}
-      if(r.status===429){VX.offUntil=Date.now()+10*60e3;VX.note='Limite gratuite de la voix naturelle atteinte : voix de secours pendant 10 minutes.';throw new Error('limit')}
-      if(!r.ok)throw new Error('tts '+r.status);
-      const j=await r.json(),part=(j.candidates?.[0]?.content?.parts||[]).find(x=>x.inlineData);if(!part)throw new Error('vide');
-      return {b64:part.inlineData.data,rate:+((part.inlineData.mimeType||'').match(/rate=(\d+)/)||[])[1]||24000};
+    let why='';
+    for(const m of TTS_MODELS){
+      if(Date.now()<(VX.off[m]||0))continue;
+      let r;try{r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':gemKey()},
+        body:JSON.stringify({contents:[{parts:[{text:(lang==='en'?'Read naturally, in English: ':'Say in French, in a natural, calm and confident voice, like a trading coach talking to his trader: ')+text}]}],generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:liveVoice()}}}}})})}
+      catch(e){why='pas de connexion';continue}
+      if(r.ok){const j=await r.json(),part=(j.candidates?.[0]?.content?.parts||[]).find(x=>x.inlineData);
+        if(part){VX.note='';return {b64:part.inlineData.data,rate:+((part.inlineData.mimeType||'').match(/rate=(\d+)/)||[])[1]||24000}}
+        why='réponse vide';continue}
+      let msg='';try{const j=await r.json();msg=j.error?.message||'';const d=(j.error?.details||[]).find(x=>x.retryDelay);if(r.status===429)VX.off[m]=Date.now()+Math.max(20,parseFloat(d?.retryDelay)||60)*1000}catch(e){if(r.status===429)VX.off[m]=Date.now()+60e3}
+      if(r.status===429){why='limite gratuite atteinte';continue}
+      if(r.status===404||r.status===400){VX.off[m]=Date.now()+6*3600e3;why=msg||'modèle refusé';continue}
+      if(r.status===403){why='clé Gemini refusée';break}
+      why='erreur '+r.status;
     }
-    throw new Error('aucun modèle');
+    VX.note='Voix naturelle indisponible ('+why+') : voix de secours pour l\'instant.';VX.noteAt=Date.now();
+    throw new Error(why);
   })();
   VX.cache.set(key,p);p.catch(()=>VX.cache.delete(key));
   if(VX.cache.size>60)VX.cache.delete(VX.cache.keys().next().value);
@@ -1738,7 +1747,7 @@ function renderVoice(){
   const el=$('voice');if(!session||!TTS){el.innerHTML='';return}
   const ico='<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
   const pick=gemKey()?`<select id="vVoice" aria-label="Voix de l'appli" title="La même voix pour toute l'appli et le coach">${LIVE_VOICES.map(([v,l])=>`<option value="${v}" ${v===liveVoice()?'selected':''}>Voix ${l}</option>`).join('')}</select>`:'';
-  const note=VX.note&&Date.now()<VX.offUntil?' · '+esc(VX.note):'';
+  const note=VX.note&&Date.now()-VX.noteAt<10*60e3?' · '+esc(VX.note):'';
   el.innerHTML=voiceOn?`<div class="voice on">${ico}<p><b>Voix de session activée</b> · garde l'appli ouverte${note}</p>${pick}<button id="vOff">Couper</button></div>`
     :`<div class="voice">${ico}<p>${wasOn()?'<b>Relance la voix</b> pour cette session':'<b>Voix de session</b> : annonces, chiffres publiés et infos importantes en direct'}</p>${pick}<button class="go" id="vOn">Activer</button></div>`;
   const a=$('vOn'),b=$('vOff');if(a)a.onclick=()=>setVoice(true);if(b)b.onclick=()=>setVoice(false);
